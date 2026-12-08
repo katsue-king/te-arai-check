@@ -51,10 +51,9 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 <div class="face">
  <div class="fcam"><video id="fv" playsinline muted></video><div class="ring"></div></div>
  <div>
-  <p class="big" id="faceTitle">顔で始める</p>
-  <p class="note" id="faceMsg">ボタンを押して、丸の中に顔を入れてください。</p>
-  <button class="go" id="faceGo">顔で始める</button>
-  <div id="faceAsk" class="row hide" style="margin-top:12px"><button class="yes" id="faceYes">はい、始める</button><button class="no" id="faceNo">ちがう</button></div>
+  <p class="big" id="faceTitle">カメラの前に立ってください</p>
+  <p class="note" id="faceMsg">顔が分かると、自動で手洗いが始まります。画面にさわる必要はありません。</p>
+  <button class="go hide" id="faceGo">カメラを始める</button>
  </div>
 </div>
 <p class="big" style="font-size:26px">顔で分からないときは、名前を押してください</p>
@@ -135,11 +134,14 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .done{background:var(--card);border-radius:24px;padding:40px 24px;text-align:center}
 .done .mark{width:120px;height:120px;margin:0 auto 10px}
 .done button{background:var(--acc);color:#fff;margin-top:20px;font-size:24px}
+.miss{max-width:640px;margin:14px auto 0;text-align:left;background:#fde6df;border-radius:16px;padding:14px 18px}
+.miss ul{margin:0;padding-left:1.2em}.miss li{margin:6px 0}.miss li span{display:block;color:var(--sub);font-size:16px}
 </style>
 <div class="done">
  <svg class="mark" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#1aa260"/><path d="M34 62l17 17 36-38" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
  <p class="big" id="doneMsg">合格です</p>
  <p class="note" id="doneSub"></p>
+ <div id="doneMissBox" class="hide miss"><p style="margin:0 0 8px;font-weight:700;color:#b23515">足りなかった手順（次はここを気をつけて）</p><ul id="doneMiss"></ul></div>
  <button id="back">最初の画面にもどる</button>
 </div>
 </section>
@@ -290,7 +292,7 @@ function judge(f,i){
 }
 async function startWash(name,via='名前'){
  faceStop();show('vWash');$('who').textContent=`${name}さん`;
- run={name,via,start:Date.now(),i:0,t:0,done:[],last:performance.now()};
+ run={name,via,start:Date.now(),i:0,t:0,el:0,gone:0,done:[],res:[],last:performance.now()};
  drawStep();
  $('camMsg').textContent='カメラを準備しています…';
  try{
@@ -334,14 +336,22 @@ function loop(){
    if(count)right=judge(feat(hs),run.i);
   }
   const msg=$('camMsg');
+  run.el+=Math.min(dt,.2);
+  run.gone=count?0:run.gone+Math.min(dt,.2);
+  if(run.gone>15){finish(false,'途中で離れた');return}
   if(!count){msg.textContent='手が映っていません';}
   else if(!moving){msg.textContent='手を動かしてこすってください';}
   else if(!right){msg.textContent='お手本と同じ形で洗ってください';}
   else{msg.textContent='その調子です';run.t+=Math.min(dt,.2);}
   const need=steps[run.i].s;
   $('bar').style.width=Math.min(100,run.t/need*100)+'%';
-  if(run.t>=need){
-   run.done.push(steps[run.i].n);run.i++;run.t=0;
+  const limit=need+10;
+  $('stepNo').textContent=`${run.i+1} / ${steps.length}　のこり ${Math.max(0,Math.ceil(limit-run.el))}秒`;
+  if(run.t>=need||run.el>=limit){
+   const good=run.t>=need;
+   run.res.push({n:steps[run.i].n,ok:good,t:Math.round(run.t*10)/10});
+   if(good)run.done.push(steps[run.i].n);
+   run.i++;run.t=0;run.el=0;
    if(run.i>=steps.length){finish(true);return}
    drawStep();
   }
@@ -351,23 +361,30 @@ function loop(){
 }
 function stopCam(){try{yt&&yt.stopVideo&&yt.stopVideo()}catch(e){}
 cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
-function finish(ok){
+let backTimer=0;
+function finish(fin,why){
  stopCam();
  const sec=Math.round((Date.now()-run.start)/1000);
- const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,sec,done:run.done.length,all:steps.length,place:cfg.place||''};
+ const miss=steps.filter((s,i)=>!run.res[i]||!run.res[i].ok).map(s=>s.n);
+ const ok=fin&&!miss.length;
+ const result=ok?'合格':(fin?'洗い不足':(why||'中止'));
+ const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:miss.join('／'),place:cfg.place||''};
  recs.push(rec);save('tw_recs',recs);
  queue.push(rec);save('tw_queue',queue);sendQueue();
- $('doneMsg').textContent=ok?`${run.name}さん、合格です`:`${run.name}さん、中止しました`;
- $('doneSub').textContent=ok?`${sec}秒で${steps.length}つの手順ができました。`:'もう一度、最初から洗ってください。';
+ $('doneMsg').textContent=ok?`${run.name}さん、合格です`:result==='洗い不足'?`${run.name}さん、洗い不足があります`:`${run.name}さん、${result}`;
+ $('doneSub').textContent=ok?`${sec}秒で${steps.length}つの手順がきちんとできました。`:'';
+ $('doneMiss').innerHTML=ok?'':steps.filter(s=>miss.includes(s.n)).map(s=>`<li><b>${esc(s.n)}</b><span>${esc(s.tip||'')}</span></li>`).join('');
+ $('doneMissBox').classList.toggle('hide',ok);
  document.querySelector('.done .mark circle').setAttribute('fill',ok?'#1aa260':'#e2502f');
  run=null;show('vDone');
+ clearTimeout(backTimer);backTimer=setTimeout(()=>{if(!$('vDone').classList.contains('hide'))$('back').click()},ok?6000:12000);
 }
-$('stop').onclick=()=>{if(run)finish(false)};
-$('back').onclick=()=>{drawNames();show('vPick')};
+$('stop').onclick=()=>{if(run)finish(false,'中止')};
+$('back').onclick=()=>{clearTimeout(backTimer);drawNames();show('vPick');autoFace()};
 
 // ---- 管理者 ----
 $('toAdmin').onclick=()=>{faceStop();stopCam();document.querySelector('.tabs button[data-t=rec]').click();$('fDate').value=today();drawRec();show('vAdmin')};
-$('adminBack').onclick=()=>{drawNames();show('vPick')};
+$('adminBack').onclick=()=>{drawNames();show('vPick');autoFace()};
 document.querySelector('.tabs').addEventListener('click',e=>{
  const b=e.target.closest('button[data-t]');if(!b)return;
  document.querySelectorAll('.tabs button[data-t]').forEach(x=>x.classList.toggle('on',x===b));
@@ -382,13 +399,13 @@ function drawRec(){
  const rs=dayRecs(),ok=rs.filter(r=>r.ok);
  const okNames=new Set(ok.map(r=>r.name));
  const avg=ok.length?Math.round(ok.reduce((a,r)=>a+r.sec,0)/ok.length):0;
- $('sum').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>中止<b>${rs.length-ok.length}回</b></div><div>洗った人<b>${okNames.size}人</b></div><div>平均の時間<b>${avg}秒</b></div>`;
+ $('sum').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>不足・中止<b>${rs.length-ok.length}回</b></div><div>洗った人<b>${okNames.size}人</b></div><div>平均の時間<b>${avg}秒</b></div>`;
  const not=names.filter(n=>!okNames.has(n));
  $('notYet').textContent=not.length?not.join('、'):'全員洗いました';
- $('recBody').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.via||'名前')}</td><td><span class="tag ${r.ok?'ok':'ng'}">${r.ok?'合格':'中止'}</span></td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.done)} / ${esc(r.all)}</td></tr>`).join(''):`<tr><td colspan="6" class="note">この日の記録はまだありません。</td></tr>`;
+ $('recBody').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.via||'名前')}</td><td><span class="tag ${r.ok?'ok':'ng'}">${esc(r.result||(r.ok?'合格':'中止'))}</span>${r.miss?`<div class="note" style="margin:4px 0 0;font-size:14px">足りない：${esc(r.miss)}</div>`:''}</td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.done)} / ${esc(r.all)}</td></tr>`).join(''):`<tr><td colspan="6" class="note">この日の記録はまだありません。</td></tr>`;
 }
 $('copyCsv').onclick=async()=>{
- const t=['日付\t時刻\t名前\t確認\t結果\t秒\tできた手順'].concat(dayRecs().map(r=>`${r.d}\t${r.at}\t${r.name}\t${r.via||'名前'}\t${r.ok?'合格':'中止'}\t${r.sec}\t${r.done}/${r.all}`)).join('\n');
+ const t=['日付\t時刻\t名前\t確認\t結果\t秒\tできた手順\t足りない手順'].concat(dayRecs().map(r=>`${r.d}\t${r.at}\t${r.name}\t${r.via||'名前'}\t${r.result||(r.ok?'合格':'中止')}\t${r.sec}\t${r.done}/${r.all}\t${r.miss||''}`)).join('\n');
  try{await navigator.clipboard.writeText(t);$('copied').textContent='写しました'}catch(e){$('copied').textContent='写せませんでした'}
 };
 $('whoSave').onclick=()=>{names=$('whoText').value.split('\n').map(s=>s.trim()).filter(Boolean);save('tw_names',names);drawNames();drawFaceList();$('whoMsg').textContent='保存しました'};
@@ -420,28 +437,29 @@ function bestMatch(d){
   for(const v of list){let s=0;for(let i=0;i<v.length;i++)s+=(v[i]-d[i])**2;s=Math.sqrt(s);if(s<dist){dist=s;best=n}}}
  return dist<0.5?best:null;
 }
-function faceStop(){clearTimeout(faceTimer);faceTimer=0;faceHit=null;faceStreak=0;$('faceAsk').classList.add('hide');$('faceGo').classList.remove('hide')}
-$('faceGo').onclick=async()=>{
- if(!Object.keys(faces).length){$('faceMsg').textContent='まだ顔が登録されていません。管理者の画面で登録してください。';return}
- $('faceGo').classList.add('hide');$('faceMsg').textContent='準備しています…';
- try{await openCam($('fv'),'face');await loadFace()}catch(e){$('faceMsg').textContent='カメラか顔の見分けが使えません。名前を押してください。';$('faceGo').classList.remove('hide');return}
- $('faceMsg').textContent='丸の中に顔を入れてください';
- const t0=Date.now();
+function faceStop(){clearTimeout(faceTimer);faceTimer=0;faceHit=null;faceStreak=0}
+// 待ち受け：カメラがずっと顔を見ていて、登録された人が立ったら自動で始める
+async function autoFace(){
+ faceStop();
+ if(!Object.keys(faces).length){$('faceTitle').textContent='顔がまだ登録されていません';$('faceMsg').textContent='管理者の画面で顔を登録してください。それまでは名前を押して始められます。';return}
+ $('faceTitle').textContent='カメラの前に立ってください';$('faceMsg').textContent='準備しています…';
+ try{await openCam($('fv'),'face');await loadFace()}
+ catch(e){$('faceMsg').textContent='カメラが使えません。下の「カメラを始める」を押してください。';$('faceGo').classList.remove('hide');return}
+ $('faceGo').classList.add('hide');
+ $('faceMsg').textContent='顔が分かると、自動で手洗いが始まります。画面にさわる必要はありません。';
  const step=async()=>{
   if($('vPick').classList.contains('hide'))return;
   const d=await faceOf($('fv')).catch(()=>null);
   if(d){const n=bestMatch(d);
    if(n&&n===faceHit)faceStreak++;else{faceHit=n;faceStreak=n?1:0}
-   if(faceStreak>=2){$('faceTitle').textContent=`${faceHit}さんですね？`;$('faceMsg').textContent='合っていれば「はい」を押してください。';$('faceAsk').classList.remove('hide');return}
-   if(!n)$('faceMsg').textContent='登録されていない顔です。名前を押してください。';
-  }else $('faceMsg').textContent='顔が見えません。丸の中に入ってください';
-  if(Date.now()-t0>20000){faceStop();$('faceMsg').textContent='分かりませんでした。もう一度押すか、名前を押してください。';return}
-  faceTimer=setTimeout(step,400);
+   if(faceStreak>=2){$('faceTitle').textContent=`${faceHit}さん、始めます`;const who=faceHit;faceStop();setTimeout(()=>startWash(who,'顔'),900);return}
+   $('faceTitle').textContent=n?`${n}さん…`:'登録されていない顔です';
+  }else $('faceTitle').textContent='カメラの前に立ってください';
+  faceTimer=setTimeout(step,500);
  };
  step();
-};
-$('faceYes').onclick=()=>{const n=faceHit;$('faceTitle').textContent='顔で始める';startWash(n,'顔')};
-$('faceNo').onclick=()=>{faceStop();$('faceTitle').textContent='顔で始める';$('faceMsg').textContent='名前を押してください。'};
+}
+$('faceGo').onclick=()=>autoFace();
 
 let regName=null,regCount=0;
 function drawFaceList(){
@@ -565,6 +583,7 @@ async function showVid(s){
 }
 
 drawNames();
+autoFace();
 }
 </script>
 </body>

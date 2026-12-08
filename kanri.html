@@ -75,8 +75,15 @@ td.num{text-align:right;white-space:nowrap}
 .tag.ok{background:#dff4e8;color:#11733f}.tag.ng{background:#fde6df;color:#b23515}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--sub)}}
 </style>
+<div class="box" style="margin-bottom:18px">
+ <div class="row" style="margin-bottom:6px"><p style="margin:0;font-weight:700;flex:1 1 auto">指導に使う：人ごとの洗い方</p>
+  <label>期間 <select id="span"><option value="7">この1週間</option><option value="30" selected>この1か月</option><option value="90">この3か月</option></select></label></div>
+ <p class="note" style="margin-bottom:10px">合格の割合が低い人、同じ手順がいつも足りない人から声をかけてください。</p>
+ <table class="stack"><thead><tr><th>名前</th><th style="text-align:right">洗った回数</th><th style="text-align:right">合格の割合</th><th>よく足りない手順</th><th style="text-align:right">最後に洗った日</th></tr></thead><tbody id="coach"></tbody></table>
+</div>
+
 <div class="box">
- <p style="margin:0 0 8px;font-weight:700">手洗いの記録</p>
+ <p style="margin:0 0 8px;font-weight:700">手洗いの記録（その日）</p>
  <table class="stack"><thead><tr><th style="text-align:right">時刻</th><th>手洗い場</th><th>名前</th><th>確認</th><th>結果</th><th style="text-align:right">かかった時間</th><th style="text-align:right">できた手順</th></tr></thead><tbody id="body"></tbody></table>
 </div>
 </main>
@@ -97,10 +104,10 @@ function draw(){
  const ok=rs.filter(r=>r.ok),okN=new Set(ok.map(r=>r.name));
  const came=$('came').value.split('\n').map(s=>s.trim()).filter(Boolean);
  const miss=came.filter(n=>!okN.has(n));
- $('nums').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>洗った人<b>${okN.size}人</b></div><div class="ng">中止<b>${rs.length-ok.length}回</b></div><div class="${miss.length?'ng':''}">まだの人<b>${came.length?miss.length+'人':'―'}</b></div>`;
+ $('nums').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>洗った人<b>${okN.size}人</b></div><div class="ng">不足・中止<b>${rs.length-ok.length}回</b></div><div class="${miss.length?'ng':''}">まだの人<b>${came.length?miss.length+'人':'―'}</b></div>`;
  $('miss').className='miss'+(came.length&&!miss.length?' okk':'');
  $('miss').innerHTML=!came.length?'<p class="note">出勤した人を貼りつけると出ます。</p>':miss.length?miss.map(n=>`<span>${esc(n)}</span>`).join(''):'<span>全員合格しています</span>';
- $('body').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.place||'―')}</td><td>${esc(r.name)}</td><td>${esc(r.via)}</td><td><span class="tag ${r.ok?'ok':'ng'}">${r.ok?'合格':'中止'}</span></td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.steps)}</td></tr>`).join(''):'<tr><td colspan="7" class="note">この日の記録はまだありません。</td></tr>';
+ $('body').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.place||'―')}</td><td>${esc(r.name)}</td><td>${esc(r.via)}</td><td><span class="tag ${r.ok?'ok':'ng'}">${esc(r.result||(r.ok?'合格':'中止'))}</span>${r.miss?`<div class="note" style="font-size:14px;margin-top:4px">足りない：${esc(r.miss)}</div>`:''}</td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.steps)}</td></tr>`).join(''):'<tr><td colspan="7" class="note">この日の記録はまだありません。</td></tr>';
 }
 async function reload(){
  if(!url){$('setup').classList.remove('hide');draw();return}
@@ -114,13 +121,27 @@ async function reload(){
  }catch(e){$('state').textContent='読み込めませんでした。受け口のアドレスを確かめてください。'}
  draw();
 }
-$('urlSave').onclick=()=>{url=$('url').value.trim();sv('kanri_url',url);$('setup').classList.add('hide');reload()};
+$('urlSave').onclick=()=>{url=$('url').value.trim();sv('kanri_url',url);$('setup').classList.add('hide');reload();loadCoach()};
 $('chgUrl').onclick=()=>{$('url').value=url;$('setup').classList.remove('hide')};
-$('reload').onclick=reload;$('day').onchange=()=>{$('came').value=ld('kanri_came_'+$('day').value,'');reload()};
-$('place').onchange=draw;
+$('reload').onclick=()=>{reload();loadCoach()};$('day').onchange=()=>{$('came').value=ld('kanri_came_'+$('day').value,'');reload()};
+$('place').onchange=()=>{draw();loadCoach()};
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+async function loadCoach(){
+ if(!url)return;
+ const to=new Date(),from=new Date();from.setDate(from.getDate()-(+$('span').value)+1);
+ let rs=[];
+ try{const r=await fetch(url+(url.includes('?')?'&':'?')+'from='+ymd(from)+'&to='+ymd(to));rs=(await r.json()).rows||[]}catch(e){$('coach').innerHTML='<tr><td colspan="5" class="note">読み込めませんでした。</td></tr>';return}
+ const pl=$('place').value;if(pl)rs=rs.filter(r=>r.place===pl);
+ const by={};
+ rs.forEach(r=>{const p=by[r.name]||(by[r.name]={n:0,ok:0,miss:{},last:''});p.n++;if(r.ok)p.ok++;(r.miss||'').split('／').filter(Boolean).forEach(m=>p.miss[m]=(p.miss[m]||0)+1);if(r.d>p.last)p.last=r.d});
+ const list=Object.entries(by).map(([name,p])=>({name,...p,rate:p.n?Math.round(p.ok/p.n*100):0})).sort((a,b)=>a.rate-b.rate||b.n-a.n);
+ $('coach').innerHTML=list.length?list.map(p=>{const top=Object.entries(p.miss).sort((a,b)=>b[1]-a[1]).slice(0,2);
+  return `<tr><td>${esc(p.name)}</td><td class="num">${p.n}回</td><td class="num"><span class="tag ${p.rate>=80?'ok':'ng'}">${p.rate}%</span></td><td>${top.length?top.map(([m,c])=>`${esc(m)}（${c}回）`).join('、'):'なし'}</td><td class="num">${esc(p.last)}</td></tr>`}).join(''):'<tr><td colspan="5" class="note">この期間の記録はまだありません。</td></tr>';
+}
+$('span').onchange=loadCoach;
 $('came').oninput=()=>{sv('kanri_came_'+$('day').value,$('came').value);draw()};
 setInterval(reload,60000);
-reload();
+reload();loadCoach();
 }
 </script>
 </body>
