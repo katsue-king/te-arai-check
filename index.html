@@ -99,6 +99,9 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .model .step{font-size:18px;color:var(--sub);font-weight:700}
 .model h2{margin:0;font-size:clamp(30px,4vw,42px);line-height:1.1}
 .model svg{width:100%;height:auto;max-height:240px}
+.vid{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#06202d}
+.vid iframe,.vid>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+.src{font-size:13px;color:var(--sub);margin:0}
 .bar{height:26px;background:var(--line);border-radius:13px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
 .dots{display:flex;gap:8px;flex-wrap:wrap}
@@ -115,6 +118,8 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
  <div class="model">
   <div class="step" id="stepNo"></div>
   <h2 id="stepName"></h2>
+  <div class="vid hide" id="vidBox"><div id="ytp"></div></div>
+  <p class="src hide" id="vidSrc">お手本の動画：厚生労働省「ノロウイルス等の食中毒防止のための適切な手洗い」</p>
   <div id="stepPic"></div>
   <div id="stepTip" class="note" style="margin:0"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -217,12 +222,12 @@ const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 
 const BASE=[
- {n:'手のひらをこする',s:5,tip:'石けんを泡立てて、手のひら同士をよくこすります。',p:'palm'},
- {n:'手の甲をのばすようにこする',s:5,tip:'片方の手のひらで、もう片方の手の甲をこすります。左右とも。',p:'back'},
- {n:'指先・爪の間を洗う',s:5,tip:'手のひらの上で指先をこするように洗います。左右とも。',p:'nail'},
- {n:'指の間を洗う',s:5,tip:'指を組むようにして、指の間をこすります。',p:'between'},
- {n:'親指をねじり洗う',s:5,tip:'親指をもう片方の手でにぎり、ねじるように洗います。左右とも。',p:'thumb'},
- {n:'手首を洗う',s:5,tip:'手首をにぎって、回すように洗います。左右とも。',p:'wrist'}
+ {n:'手のひらをこする',s:5,tip:'石けんを泡立てて、手のひら同士をよくこすります。',p:'palm',v:[235,245]},
+ {n:'手の甲をのばすようにこする',s:5,tip:'片方の手のひらで、もう片方の手の甲をこすります。左右とも。',p:'back',v:[250,268]},
+ {n:'指先・爪の間を洗う',s:5,tip:'手のひらの上で指先をこするように洗います。左右とも。',p:'nail',v:[355,392]},
+ {n:'指の間を洗う',s:5,tip:'指を組むようにして、指の間をこすります。',p:'between',v:[285,325]},
+ {n:'親指をねじり洗う',s:5,tip:'親指をもう片方の手でにぎり、ねじるように洗います。左右とも。',p:'thumb',v:[335,348]},
+ {n:'手首を洗う',s:5,tip:'手首をにぎって、回すように洗います。左右とも。',p:'wrist',v:[400,415]}
 ];
 let steps=load('tw_steps',BASE);
 let names=load('tw_names',['見本 山田','見本 佐藤','見本 鈴木']);
@@ -303,6 +308,7 @@ function drawStep(){
  $('stepNo').textContent=`${run.i+1} / ${steps.length}`;
  $('stepName').textContent=s.n;$('stepTip').textContent=s.tip||'';
  $('stepPic').innerHTML=pic(s.p);
+ showVid(s);
  $('dots').innerHTML=steps.map((_,i)=>`<span class="${i<run.i?'d':i===run.i?'n':''}"></span>`).join('');
  $('bar').style.width='0%';
 }
@@ -343,7 +349,8 @@ function loop(){
  };
  raf=requestAnimationFrame(tick);
 }
-function stopCam(){cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
+function stopCam(){try{yt&&yt.stopVideo&&yt.stopVideo()}catch(e){}
+cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
 function finish(ok){
  stopCam();
  const sec=Math.round((Date.now()-run.start)/1000);
@@ -530,6 +537,32 @@ $('cfgPasteBtn').onclick=()=>{
   save('tw_names',names);save('tw_faces',faces);save('tw_steps',steps);save('tw_cfg',cfg);ta.value='';ta.classList.add('hide');$('cfgMsg').textContent='入れました';drawSet();drawNames()}
  catch(e){$('cfgMsg').textContent='形がちがいます。写した文をそのまま貼ってください'}
 };
+
+// ---- お手本の動画（厚生労働省の動画のその手順の所だけをくり返す） ----
+const VID='z7ifN95YVdM';
+let yt=null,ytReady=null,seg=null;
+function loadYT(){
+ if(!ytReady)ytReady=new Promise((ok,ng)=>{
+  window.onYouTubeIframeAPIReady=()=>ok();
+  const t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';t.onerror=ng;document.head.appendChild(t);
+  setTimeout(()=>ng(new Error('timeout')),8000);
+ });
+ return ytReady;
+}
+async function showVid(s){
+ const v=s.v||(BASE.find(b=>b.n===s.n)||{}).v;
+ if(!v){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide');return}
+ seg=v;
+ try{
+  await loadYT();
+  if(!yt){
+   yt=await new Promise(ok=>{const p=new YT.Player('ytp',{videoId:VID,playerVars:{start:v[0],end:v[1],autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1},
+    events:{onReady:()=>ok(p),onStateChange:e=>{if(e.data===0&&seg)p.loadVideoById({videoId:VID,startSeconds:seg[0],endSeconds:seg[1]})}}})});
+  }
+  yt.loadVideoById({videoId:VID,startSeconds:v[0],endSeconds:v[1]});yt.mute();
+  $('vidBox').classList.remove('hide');$('vidSrc').classList.remove('hide');$('stepPic').classList.add('hide');
+ }catch(e){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide')}
+}
 
 drawNames();
 }
