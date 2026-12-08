@@ -18,6 +18,32 @@ button{font:inherit;cursor:pointer;border:0;border-radius:16px;min-height:56px;p
 button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
 .hide{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* スマホを横向きにしたとき：画面の高さにおさめて、カメラとお手本を横に並べる */
+@media (orientation:landscape) and (max-height:560px){
+ header{padding:6px 14px!important}header h1{font-size:18px!important}header button{min-height:36px!important;padding:4px 12px!important}
+ main{padding:8px 12px!important}
+ .big{font-size:22px!important;margin:0 0 4px!important}
+ .note{margin:0 0 6px!important;font-size:14px!important}
+ .who{font-size:16px!important;margin:0 0 6px!important}
+ .wash,.gate,.face{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)!important;gap:10px!important}
+ .cam,.fcam{aspect-ratio:auto!important;height:calc(100vh - 92px)!important}
+ .face{padding:10px!important;margin-bottom:10px!important}
+ .model{padding:10px!important;gap:6px!important;max-height:calc(100vh - 92px);overflow:auto}
+ .model h2{font-size:24px!important}
+ .model .step{font-size:14px!important}
+ .vid{aspect-ratio:auto!important;height:calc(100vh - 250px);min-height:110px}
+ .model svg{max-height:calc(100vh - 250px)!important}
+ .src{display:none!important}
+ .bar{height:16px!important}
+ #vPick .fcam{height:calc(100vh - 175px)!important}
+ .stop{position:fixed;right:12px;top:50px;margin:0!important;min-height:40px!important;padding:4px 14px!important;font-size:15px;z-index:5}
+ .cam .msg{font-size:16px!important;padding:5px 10px!important;bottom:8px!important}
+ .gsign{min-height:0!important;padding:16px!important}.gsign h2{font-size:30px!important}.gsign p{font-size:16px!important}
+ .names{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))!important;gap:8px!important}
+ .names button{min-height:54px!important;font-size:18px!important}
+ .done{padding:14px!important}.done .mark{width:60px!important;height:60px!important}
+ main>.note:last-child{display:none}
+}
 </style>
 </head>
 <body>
