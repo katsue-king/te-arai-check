@@ -146,7 +146,9 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .model h2{margin:0;font-size:clamp(30px,4vw,42px);line-height:1.1}
 .model svg{width:100%;height:auto;max-height:240px}
 .vid{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#06202d}
-.vid iframe,.vid>div{position:absolute;border:0;pointer-events:none;width:150%;height:150%;left:-25%;top:-6%}
+.vid iframe,.vid>div{position:absolute;border:0;pointer-events:none;width:170%;height:170%;left:-35%;top:-22%}
+.vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.vid .cover{position:absolute;left:0;top:0;width:38%;height:26%;background:linear-gradient(135deg,#06202d 60%,transparent);pointer-events:none}
 .src{font-size:13px;color:var(--sub);margin:0}
 .bar{height:26px;background:var(--line);border-radius:13px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
@@ -164,7 +166,8 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
  <div class="model">
   <div class="step" id="stepNo"></div>
   <h2 id="stepName"></h2>
-  <div class="vid hide" id="vidBox"><div id="ytp"></div></div>
+  <div class="vid hide" id="vidBox"><div id="ytp"></div><i class="cover" id="ytCover"></i></div>
+  <div class="vid hide" id="ownBox"><video id="ownVid" muted playsinline loop></video></div>
   <p class="src hide" id="vidSrc">お手本の動画：厚生労働省「ノロウイルス等の食中毒防止のための適切な手洗い」</p>
   <div id="stepPic"></div>
   <div id="stepTip" class="note" style="margin:0"></div>
@@ -257,7 +260,7 @@ textarea{width:100%;min-height:200px}
 </div>
 
 <div class="panel hide" id="tSteps">
- <p class="note">会社の手洗いの順番に合わせて変えられます。秒数は「正しい手の形で動かしている時間」です。「覚えさせる」で、うちのやり方のお手本を人工知能に覚えさせます。覚えさせていない手順は、手を動かしていれば進みます。</p>
+ <p class="note">「全部の手順を覚えさせる」をすると、そのときの手元の映像がそのままお手本の動画になります（文字なし・この手洗い場の角度）。秒数は「正しい手の形で動かしている時間」です。「覚えさせる」で、うちのやり方のお手本を人工知能に覚えさせます。覚えさせていない手順は、手を動かしていれば進みます。</p>
  <div id="stepEdit"></div>
  <div class="row"><button class="sub" id="stepAdd">手順を足す</button><button class="act" id="learnAll">この手洗い場のカメラで全部の手順を覚えさせる</button><button class="sub" id="stepReset">国のおすすめ6段階にもどす</button><button class="act" id="stepSave">保存する</button><span id="stepMsg" class="note" style="margin:0"></span></div>
 </div>
@@ -687,7 +690,7 @@ async function startLearn(i){
 }
 $('learnGo').onclick=()=>{
  if(learnOn||!landmarker)return;learnOn=true;
- const got=[],vd=$('lv'),cv=$('lcv'),cx=cv.getContext('2d'),t0=performance.now();let lastT=0;
+ const got=[],vd=$('lv'),cv=$('lcv'),cx=cv.getContext('2d'),t0=performance.now();let lastT=0,recDone=false;
  const tick=()=>{
   const now=performance.now(),el=(now-t0)/1000;
   cv.width=vd.videoWidth||640;cv.height=vd.videoHeight||480;cx.clearRect(0,0,cv.width,cv.height);
@@ -695,12 +698,14 @@ $('learnGo').onclick=()=>{
   cx.fillStyle='#ffd166';hs.flat().forEach(p=>{cx.beginPath();cx.arc(p.x*cv.width,p.y*cv.height,5,0,7);cx.fill()});
   if(el<2){$('learnMsg').textContent=`始めます…${Math.ceil(2-el)}`}
   else{
+   if(!rec&&!recDone){recStart();recDone=true}
    $('learnMsg').textContent=hs.length?`覚えています（${got.length}）`:'手が映っていません';
    if(hs.length&&now-lastT>120){got.push(feat(hs));lastT=now}
    $('learnBar').style.width=Math.min(100,(el-2)/8*100)+'%';
   }
   if(el>=10){
    learnOn=false;
+   const stepNow=steps[learnI];recStop(clipKey(stepNow));
    if(got.length<10){$('learnMsg').textContent='うまく覚えられませんでした。もう一度押してください。';return}
    steps[learnI].x=got;save('tw_steps',steps);
    if(learnAll&&learnI<steps.length-1){
@@ -768,6 +773,7 @@ function loadYT(){
  return ytReady;
 }
 async function showVid(s){
+ if(await showOwn(s))return;
  const v=s.v||(BASE.find(b=>b.n===s.n)||{}).v;
  if(!v){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide');return}
  seg=v;
@@ -780,6 +786,26 @@ async function showVid(s){
   yt.loadVideoById({videoId:VID,startSeconds:v[0],endSeconds:v[1]});yt.mute();setTimeout(()=>{try{yt.unloadModule('captions')}catch(e){}},800);
   $('vidBox').classList.remove('hide');$('vidSrc').classList.remove('hide');$('stepPic').classList.add('hide');
  }catch(e){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide')}
+}
+
+
+// ---- 自分たちで撮ったお手本動画（この手洗い場のカメラで撮る・文字なし） ----
+const idb=()=>new Promise((ok,ng)=>{try{const r=indexedDB.open('tearai',1);r.onupgradeneeded=()=>r.result.createObjectStore('clips');r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)}catch(e){ng(e)}});
+async function clipPut(k,blob){try{const d=await idb();await new Promise((ok,ng)=>{const t=d.transaction('clips','readwrite');t.objectStore('clips').put(blob,k);t.oncomplete=ok;t.onerror=ng})}catch(e){}}
+async function clipGet(k){try{const d=await idb();return await new Promise(ok=>{const q=d.transaction('clips').objectStore('clips').get(k);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>ok(null)})}catch(e){return null}}
+const clipKey=s=>'clip:'+s.n;
+let rec=null,recChunks=[];
+function recStart(){try{if(!stream||!window.MediaRecorder)return;recChunks=[];rec=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm'});rec.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data)};rec.start()}catch(e){rec=null}}
+function recStop(k){return new Promise(ok=>{if(!rec)return ok();rec.onstop=async()=>{if(recChunks.length)await clipPut(k,new Blob(recChunks,{type:'video/webm'}));rec=null;ok()};try{rec.stop()}catch(e){rec=null;ok()}})}
+let ownUrl=null;
+async function showOwn(s){
+ const b=await clipGet(clipKey(s));
+ if(ownUrl){URL.revokeObjectURL(ownUrl);ownUrl=null}
+ if(!b){$('ownBox').classList.add('hide');return false}
+ ownUrl=URL.createObjectURL(b);const v=$('ownVid');v.src=ownUrl;v.play().catch(()=>{});
+ $('ownBox').classList.remove('hide');$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.add('hide');
+ try{yt&&yt.pauseVideo&&yt.pauseVideo()}catch(e){}
+ return true;
 }
 
 // ---- 入口の見張り ----
