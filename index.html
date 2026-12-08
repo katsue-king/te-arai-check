@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手洗いチェック</title>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* 声：現場で一目で分かる、やさしく大きく
+   考え：手洗い場の「水色のタイル」と「石けんの泡」
+   絵：カメラの映像＋お手本の手の絵を大きく
+   色：水色の地、濃い紺の文字、合格は緑、やり直しは朱
+   並び：上に名前→真ん中にカメラとお手本→下に進み具合 */
+:root{--bg:#e6f4fa;--card:#fff;--ink:#0b2a3c;--sub:#4a6b7d;--acc:#0a8fd1;--ok:#1aa260;--ng:#e2502f;--line:#c9e3ef}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 "Zen Kaku Gothic New",sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer;border:0;border-radius:16px;min-height:56px;padding:10px 22px;font-weight:700}
+button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;padding:14px max(4vw,14px);background:var(--ink);color:#fff}
+header h1{margin:0;font-size:24px;font-weight:900}
+header button{background:transparent;color:#cfe9f6;min-height:44px;font-size:16px;border:2px solid #3e6479}
+main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
+.big{font-size:clamp(28px,4vw,44px);font-weight:900;margin:0 0 6px;line-height:1.15}
+.note{color:var(--sub);margin:0 0 18px}
+</style>
+<header><h1>手洗いチェック</h1><button id="toAdmin">管理者</button></header>
+
+<main>
+<!-- 名前を選ぶ -->
+<section id="vPick">
+<style>
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.names button{background:var(--card);color:var(--ink);min-height:90px;font-size:26px;box-shadow:0 3px 0 var(--line)}
+.names button:active{transform:translateY(2px);box-shadow:none}
+</style>
+<style>
+.face{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:center;background:var(--card);border-radius:22px;padding:18px;margin-bottom:22px}
+@media(max-width:760px){.face{grid-template-columns:minmax(0,1fr)}}
+.fcam{position:relative;background:#06202d;border-radius:18px;overflow:hidden;aspect-ratio:4/3}
+.fcam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.fcam .ring{position:absolute;left:30%;right:30%;top:14%;bottom:14%;border:5px dashed rgba(255,255,255,.75);border-radius:50%}
+.go{background:var(--acc);color:#fff;font-size:26px;min-height:80px;width:100%}
+.yes{background:var(--ok);color:#fff;font-size:24px}.no{background:var(--bg);color:var(--ink)}
+</style>
+<div class="face">
+ <div class="fcam"><video id="fv" playsinline muted></video><div class="ring"></div></div>
+ <div>
+  <p class="big" id="faceTitle">顔で始める</p>
+  <p class="note" id="faceMsg">ボタンを押して、丸の中に顔を入れてください。</p>
+  <button class="go" id="faceGo">顔で始める</button>
+  <div id="faceAsk" class="row hide" style="margin-top:12px"><button class="yes" id="faceYes">はい、始める</button><button class="no" id="faceNo">ちがう</button></div>
+ </div>
+</div>
+<p class="big" style="font-size:26px">顔で分からないときは、名前を押してください</p>
+<div class="names" id="names"></div>
+</section>
+
+<!-- お手本を覚えさせる -->
+<section id="vLearn" class="hide">
+<div class="wash">
+ <div class="cam"><video id="lv" playsinline muted></video><canvas id="lcv"></canvas><div class="msg" id="learnMsg"></div></div>
+ <div class="model">
+  <div class="step">お手本を覚えさせる</div>
+  <h2 id="learnName"></h2>
+  <p class="note" style="margin:0">正しいやり方で、この手順だけを続けてください。8秒間、手の形と動きを覚えます。左右がある手順は、途中で左右を入れかえてください。</p>
+  <div class="bar"><i id="learnBar"></i></div>
+  <div class="row"><button class="yes" id="learnGo">覚えさせる</button><button class="no" id="learnEnd">終わる</button></div>
+ </div>
+</div>
+</section>
+
+<!-- 顔の登録 -->
+<section id="vReg" class="hide">
+<div class="face">
+ <div class="fcam"><video id="rv" playsinline muted></video><div class="ring"></div></div>
+ <div>
+  <p class="big" id="regTitle"></p>
+  <p class="note" id="regMsg">丸の中に顔を入れて「撮る」を押してください。少しずつ向きを変えて3回撮ります。</p>
+  <div class="row"><button class="yes" id="regShot">撮る</button><button class="no" id="regEnd">終わる</button></div>
+ </div>
+</div>
+</section>
+
+<!-- 手洗い中 -->
+<section id="vWash" class="hide">
+<style>
+.wash{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+@media(max-width:760px){.wash{grid-template-columns:minmax(0,1fr)}}
+.cam{position:relative;background:#06202d;border-radius:22px;overflow:hidden;aspect-ratio:4/3}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.cam .msg{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(6,32,45,.8);color:#fff;border-radius:12px;padding:8px 14px;font-size:20px;font-weight:700;text-align:center}
+.model{background:var(--card);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.model .step{font-size:18px;color:var(--sub);font-weight:700}
+.model h2{margin:0;font-size:clamp(30px,4vw,42px);line-height:1.1}
+.model svg{width:100%;height:auto;max-height:240px}
+.bar{height:26px;background:var(--line);border-radius:13px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
+.dots{display:flex;gap:8px;flex-wrap:wrap}
+.dots span{flex:1;min-width:34px;height:12px;border-radius:6px;background:var(--line)}
+.dots span.d{background:var(--ok)}.dots span.n{background:var(--acc)}
+.who{font-size:22px;font-weight:700;margin:0 0 12px}
+.stop{background:#fff;color:var(--ng);border:2px solid var(--ng);margin-top:14px}
+@keyframes rub{0%,100%{transform:translateX(-10px)}50%{transform:translateX(10px)}}
+.rub{animation:rub .8s ease-in-out infinite}
+</style>
+<p class="who" id="who"></p>
+<div class="wash">
+ <div class="cam"><video id="video" playsinline muted></video><canvas id="cv"></canvas><div class="msg" id="camMsg">カメラを準備しています…</div></div>
+ <div class="model">
+  <div class="step" id="stepNo"></div>
+  <h2 id="stepName"></h2>
+  <div id="stepPic"></div>
+  <div id="stepTip" class="note" style="margin:0"></div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="dots" id="dots"></div>
+ </div>
+</div>
+<button class="stop" id="stop">中止する</button>
+</section>
+
+<!-- 終わり -->
+<section id="vDone" class="hide">
+<style>
+.done{background:var(--card);border-radius:24px;padding:40px 24px;text-align:center}
+.done .mark{width:120px;height:120px;margin:0 auto 10px}
+.done button{background:var(--acc);color:#fff;margin-top:20px;font-size:24px}
+</style>
+<div class="done">
+ <svg class="mark" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#1aa260"/><path d="M34 62l17 17 36-38" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+ <p class="big" id="doneMsg">合格です</p>
+ <p class="note" id="doneSub"></p>
+ <button id="back">最初の画面にもどる</button>
+</div>
+</section>
+
+<!-- 管理者 -->
+<section id="vAdmin" class="hide">
+<style>
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.tabs button{background:var(--card);color:var(--ink)}
+.tabs button.on{background:var(--ink);color:#fff}
+.panel{background:var(--card);border-radius:20px;padding:18px}
+table{width:100%;border-collapse:collapse;font-size:17px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--sub);font-weight:700;font-size:15px}
+td.num{text-align:right;white-space:nowrap}
+.tag{display:inline-block;padding:2px 10px;border-radius:10px;font-weight:700;font-size:15px;white-space:nowrap}
+.tag.ok{background:#dff4e8;color:#11733f}.tag.ng{background:#fde6df;color:#b23515}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input,select,textarea{font:inherit;font-size:17px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;min-height:48px;background:#fff;color:var(--ink)}
+textarea{width:100%;min-height:200px}
+.act{background:var(--acc);color:#fff}.sub{background:var(--bg);color:var(--ink)}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.sum div{background:var(--bg);border-radius:14px;padding:12px}
+.sum b{display:block;font-size:34px;line-height:1.1}
+.edit{display:grid;grid-template-columns:minmax(0,2fr) 90px 150px 52px;gap:8px;margin-bottom:8px;align-items:center}
+@media(max-width:600px){.edit{grid-template-columns:minmax(0,1fr) 80px;}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--sub)}}
+</style>
+<p class="big">管理者の画面</p>
+<div class="tabs"><button data-t="rec" class="on">手洗いの記録</button><button data-t="who">名前の一覧</button><button data-t="steps">手洗いの手順と学習</button><button data-t="set">つなぎ先・カメラ</button><button id="adminBack" class="sub">現場の画面にもどる</button></div>
+
+<div class="panel" id="tRec">
+ <div class="row"><label>日付 <input type="date" id="fDate"></label><button class="sub" id="copyCsv">記録を写す（表計算に貼れる形）</button><span id="copied" class="note" style="margin:0"></span></div>
+ <div class="sum" id="sum"></div>
+ <h3 style="margin:6px 0">まだ洗っていない人</h3>
+ <p id="notYet" class="note"></p>
+ <table class="stack"><thead><tr><th style="text-align:right">時刻</th><th>名前</th><th>確認</th><th>結果</th><th style="text-align:right">かかった時間</th><th style="text-align:right">できた手順</th></tr></thead><tbody id="recBody"></tbody></table>
+</div>
+
+<div class="panel hide" id="tWho">
+ <h3 style="margin:0 0 8px">顔の登録</h3>
+ <p class="note">顔の情報はこの端末の中だけに保存され、外には送りません。登録の前に本人の了解を取ってください。</p>
+ <table><thead><tr><th>名前</th><th>顔</th><th></th></tr></thead><tbody id="faceList"></tbody></table>
+ <h3 style="margin:22px 0 8px">名前の一覧を直す</h3>
+ <p class="note">1行に1人ずつ書いてください。</p>
+ <textarea id="whoText"></textarea>
+ <div class="row" style="margin-top:12px"><button class="act" id="whoSave">保存する</button><span id="whoMsg" class="note" style="margin:0"></span></div>
+</div>
+
+<div class="panel hide" id="tSet">
+ <h3 style="margin:0 0 8px">記録の送り先</h3>
+ <p class="note">グーグルのスプレッドシートの受け口のアドレスです。入れると、手洗いの記録がすぐに送られ、パソコンの管理画面で見られます。送れなかった記録はこの端末にためておき、あとで送り直します。</p>
+ <div class="row"><input id="sendUrl" style="flex:1 1 320px" placeholder="受け口のアドレス"><input id="placeName" style="flex:0 1 200px" placeholder="手洗い場の名前（例：製造部入口）"></div>
+ <div class="row"><button class="act" id="setSave">保存する</button><button class="sub" id="resend">ためた記録を送り直す</button><span id="setMsg" class="note" style="margin:0"></span></div>
+ <h3 style="margin:22px 0 8px">カメラ</h3>
+ <p class="note">手を映すカメラ（手洗い場の上に付けるカメラ）と、顔を映すカメラを選びます。同じでもかまいません。</p>
+ <div class="row"><label>手のカメラ <select id="camHand"></select></label><label>顔のカメラ <select id="camFace"></select></label><button class="sub" id="camFind">カメラを探す</button></div>
+ <h3 style="margin:22px 0 8px">ほかのタブレットに同じ設定を入れる</h3>
+ <p class="note">名前・顔・手順・お手本・送り先をまとめて写せます。ほかのタブレットで「貼りつける」に入れてください。</p>
+ <div class="row"><button class="sub" id="cfgCopy">設定を写す</button><button class="sub" id="cfgPasteBtn">貼りつける</button><span id="cfgMsg" class="note" style="margin:0"></span></div>
+ <textarea id="cfgText" class="hide" placeholder="ここに貼りつけて、もう一度「貼りつける」を押してください"></textarea>
+</div>
+
+<div class="panel hide" id="tSteps">
+ <p class="note">会社の手洗いの順番に合わせて変えられます。秒数は「正しい手の形で動かしている時間」です。「覚えさせる」で、うちのやり方のお手本を人工知能に覚えさせます。覚えさせていない手順は、手を動かしていれば進みます。</p>
+ <div id="stepEdit"></div>
+ <div class="row"><button class="sub" id="stepAdd">手順を足す</button><button class="sub" id="stepReset">国のおすすめ6段階にもどす</button><button class="act" id="stepSave">保存する</button><span id="stepMsg" class="note" style="margin:0"></span></div>
+</div>
+</section>
+<p class="note" style="margin-top:24px;font-size:14px">試作品です。名前・顔・お手本はこの端末の中に保存されます。記録は送り先を入れるとスプレッドシートにも送られます。</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+<script type="module">
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+
+const BASE=[
+ {n:'手のひらをこする',s:5,tip:'石けんを泡立てて、手のひら同士をよくこすります。',p:'palm'},
+ {n:'手の甲をのばすようにこする',s:5,tip:'片方の手のひらで、もう片方の手の甲をこすります。左右とも。',p:'back'},
+ {n:'指先・爪の間を洗う',s:5,tip:'手のひらの上で指先をこするように洗います。左右とも。',p:'nail'},
+ {n:'指の間を洗う',s:5,tip:'指を組むようにして、指の間をこすります。',p:'between'},
+ {n:'親指をねじり洗う',s:5,tip:'親指をもう片方の手でにぎり、ねじるように洗います。左右とも。',p:'thumb'},
+ {n:'手首を洗う',s:5,tip:'手首をにぎって、回すように洗います。左右とも。',p:'wrist'}
+];
+let steps=load('tw_steps',BASE);
+let names=load('tw_names',['見本 山田','見本 佐藤','見本 鈴木']);
+let recs=load('tw_recs',[]);
+let faces=load('tw_faces',{});
+
+// お手本の手の絵（図形で描いた簡単な手）
+const hand=(x,y,r,c)=>`<g transform="translate(${x} ${y}) rotate(${r})"><rect x="-26" y="-30" width="52" height="62" rx="20" fill="${c}"/>${[-18,-6,6,18].map((fx,i)=>`<rect x="${fx-5}" y="${-70+Math.abs(i-1.5)*6}" width="11" height="46" rx="5.5" fill="${c}"/>`).join('')}<rect x="20" y="-16" width="11" height="34" rx="5.5" fill="${c}" transform="rotate(35 25 0)"/></g>`;
+const PIC={
+ palm:`${hand(130,120,10,'#f2c6a5')}<g class="rub">${hand(170,120,-10,'#e9b28c')}</g>`,
+ back:`${hand(150,130,0,'#f2c6a5')}<g class="rub">${hand(150,110,0,'#e9b28c')}</g>`,
+ nail:`${hand(150,140,90,'#f2c6a5')}<g class="rub">${hand(150,95,170,'#e9b28c')}</g>`,
+ between:`${hand(125,120,20,'#f2c6a5')}<g class="rub">${hand(175,120,-20,'#e9b28c')}</g>`,
+ thumb:`${hand(130,125,0,'#f2c6a5')}<g class="rub"><circle cx="175" cy="110" r="30" fill="#e9b28c"/></g>`,
+ wrist:`<rect x="60" y="110" width="140" height="34" rx="17" fill="#f2c6a5"/>${hand(215,127,90,'#f2c6a5')}<g class="rub"><rect x="95" y="92" width="44" height="70" rx="20" fill="#e9b28c"/></g>`
+};
+const pic=p=>`<svg viewBox="0 0 300 220"><circle cx="150" cy="115" r="100" fill="#d4ecf7"/>${[[70,60],[240,70],[230,170],[80,175]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="9" fill="#fff" stroke="#bfe0ef"/>`).join('')}${PIC[p]||PIC.palm}</svg>`;
+
+const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn'];
+let cfg=load('tw_cfg',{url:'',place:'',camHand:'',camFace:''});
+let queue=load('tw_queue',[]);
+const show=v=>views.forEach(x=>$(x).classList.toggle('hide',x!==v));
+
+function drawNames(){$('names').innerHTML=names.map((n,i)=>`<button data-i="${i}">${esc(n)}</button>`).join('')}
+$('names').addEventListener('click',e=>{const b=e.target.closest('button');if(b)startWash(names[+b.dataset.i])});
+
+// ---- カメラと手の見分け ----
+let landmarker=null,stream=null,raf=0,prev=null,run=null;
+async function initModel(){
+ if(landmarker)return landmarker;
+ const v=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+ const fs=await v.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ landmarker=await v.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2});
+ return landmarker;
+}
+let streamKey=null;
+async function openCam(vd,kind='hand'){
+ const id=kind==='face'?cfg.camFace:cfg.camHand;
+ if(stream&&streamKey!==id){stream.getTracks().forEach(t=>t.stop());stream=null}
+ if(!stream){stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id},width:640,height:480}:{facingMode:'user',width:640,height:480},audio:false});streamKey=id}
+ vd.srcObject=stream;await vd.play();
+}
+// 手の形を数字の並びにする（手首からの位置を手の大きさでそろえる）
+function feat(hs){
+ const one=h=>{const w=h[0],m=h[9],sc=Math.hypot(m.x-w.x,m.y-w.y)||1;return h.flatMap(p=>[(p.x-w.x)/sc,(p.y-w.y)/sc])};
+ const sorted=hs.slice(0,2).sort((a,b)=>a[0].x-b[0].x);
+ const a=one(sorted[0]),b=sorted[1]?one(sorted[1]):new Array(42).fill(0);
+ let rel=[0,0];
+ if(sorted[1]){const w1=sorted[0][0],w2=sorted[1][0],m=sorted[0][9],sc=Math.hypot(m.x-w1.x,m.y-w1.y)||1;rel=[(w2.x-w1.x)/sc,(w2.y-w1.y)/sc]}
+ return a.concat(b,rel,[sorted[1]?1:0]).map(v=>Math.round(v*1000)/1000);
+}
+const dist=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-b[i])**2;return Math.sqrt(s)};
+// いまの手の形が、どの手順のお手本に一番近いか
+function judge(f,i){
+ const learned=steps.filter(s=>s.x&&s.x.length);
+ if(!steps[i].x||!steps[i].x.length)return true;
+ let best=-1,bd=1e9;
+ steps.forEach((s,k)=>{(s.x||[]).forEach(v=>{const d=dist(f,v);if(d<bd){bd=d;best=k}})});
+ return learned.length&&best===i;
+}
+async function startWash(name,via='名前'){
+ faceStop();show('vWash');$('who').textContent=`${name}さん`;
+ run={name,via,start:Date.now(),i:0,t:0,done:[],last:performance.now()};
+ drawStep();
+ $('camMsg').textContent='カメラを準備しています…';
+ try{
+  const vd=$('video');await openCam(vd,'hand');
+ }catch(e){$('camMsg').textContent='カメラが使えません。端末の設定でカメラを許可してください。';return}
+ try{
+  $('camMsg').textContent='手の見分けを準備しています…';
+  await initModel();
+  $('camMsg').textContent='両手をカメラに映して、こすってください';
+  loop();
+ }catch(e){$('camMsg').textContent='手の見分けが読み込めません。ネットにつながっているか確かめてください。'}
+}
+function drawStep(){
+ const s=steps[run.i];
+ $('stepNo').textContent=`${run.i+1} / ${steps.length}`;
+ $('stepName').textContent=s.n;$('stepTip').textContent=s.tip||'';
+ $('stepPic').innerHTML=pic(s.p);
+ $('dots').innerHTML=steps.map((_,i)=>`<span class="${i<run.i?'d':i===run.i?'n':''}"></span>`).join('');
+ $('bar').style.width='0%';
+}
+function loop(){
+ const vd=$('video'),cv=$('cv'),cx=cv.getContext('2d');
+ const tick=()=>{
+  if(!run)return;
+  const now=performance.now(),dt=(now-run.last)/1000;run.last=now;
+  cv.width=vd.videoWidth||640;cv.height=vd.videoHeight||480;
+  cx.clearRect(0,0,cv.width,cv.height);
+  let moving=false,count=0,right=true;
+  if(vd.readyState>=2){
+   const r=landmarker.detectForVideo(vd,now);
+   const hs=r.landmarks||[];count=hs.length;
+   const pts=hs.flat();
+   cx.fillStyle='#5fe3a1';
+   pts.forEach(p=>{cx.beginPath();cx.arc(p.x*cv.width,p.y*cv.height,5,0,7);cx.fill()});
+   if(prev&&pts.length&&prev.length===pts.length){
+    let m=0;pts.forEach((p,k)=>{m+=Math.hypot(p.x-prev[k].x,p.y-prev[k].y)});m/=pts.length;
+    moving=m>0.004;
+   }
+   prev=pts;
+   if(count)right=judge(feat(hs),run.i);
+  }
+  const msg=$('camMsg');
+  if(!count){msg.textContent='手が映っていません';}
+  else if(!moving){msg.textContent='手を動かしてこすってください';}
+  else if(!right){msg.textContent='お手本と同じ形で洗ってください';}
+  else{msg.textContent='その調子です';run.t+=Math.min(dt,.2);}
+  const need=steps[run.i].s;
+  $('bar').style.width=Math.min(100,run.t/need*100)+'%';
+  if(run.t>=need){
+   run.done.push(steps[run.i].n);run.i++;run.t=0;
+   if(run.i>=steps.length){finish(true);return}
+   drawStep();
+  }
+  raf=requestAnimationFrame(tick);
+ };
+ raf=requestAnimationFrame(tick);
+}
+function stopCam(){cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
+function finish(ok){
+ stopCam();
+ const sec=Math.round((Date.now()-run.start)/1000);
+ const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,sec,done:run.done.length,all:steps.length,place:cfg.place||''};
+ recs.push(rec);save('tw_recs',recs);
+ queue.push(rec);save('tw_queue',queue);sendQueue();
+ $('doneMsg').textContent=ok?`${run.name}さん、合格です`:`${run.name}さん、中止しました`;
+ $('doneSub').textContent=ok?`${sec}秒で${steps.length}つの手順ができました。`:'もう一度、最初から洗ってください。';
+ document.querySelector('.done .mark circle').setAttribute('fill',ok?'#1aa260':'#e2502f');
+ run=null;show('vDone');
+}
+$('stop').onclick=()=>{if(run)finish(false)};
+$('back').onclick=()=>{drawNames();show('vPick')};
+
+// ---- 管理者 ----
+$('toAdmin').onclick=()=>{faceStop();stopCam();document.querySelector('.tabs button[data-t=rec]').click();$('fDate').value=today();drawRec();show('vAdmin')};
+$('adminBack').onclick=()=>{drawNames();show('vPick')};
+document.querySelector('.tabs').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-t]');if(!b)return;
+ document.querySelectorAll('.tabs button[data-t]').forEach(x=>x.classList.toggle('on',x===b));
+ ['rec','who','steps','set'].forEach(t=>$('t'+t[0].toUpperCase()+t.slice(1)).classList.toggle('hide',b.dataset.t!==t));
+ if(b.dataset.t==='set')drawSet();
+ if(b.dataset.t==='who'){$('whoText').value=names.join('\n');drawFaceList()}
+ if(b.dataset.t==='steps')drawEdit();
+});
+$('fDate').onchange=drawRec;
+function dayRecs(){return recs.filter(r=>r.d===$('fDate').value)}
+function drawRec(){
+ const rs=dayRecs(),ok=rs.filter(r=>r.ok);
+ const okNames=new Set(ok.map(r=>r.name));
+ const avg=ok.length?Math.round(ok.reduce((a,r)=>a+r.sec,0)/ok.length):0;
+ $('sum').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>中止<b>${rs.length-ok.length}回</b></div><div>洗った人<b>${okNames.size}人</b></div><div>平均の時間<b>${avg}秒</b></div>`;
+ const not=names.filter(n=>!okNames.has(n));
+ $('notYet').textContent=not.length?not.join('、'):'全員洗いました';
+ $('recBody').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.via||'名前')}</td><td><span class="tag ${r.ok?'ok':'ng'}">${r.ok?'合格':'中止'}</span></td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.done)} / ${esc(r.all)}</td></tr>`).join(''):`<tr><td colspan="6" class="note">この日の記録はまだありません。</td></tr>`;
+}
+$('copyCsv').onclick=async()=>{
+ const t=['日付\t時刻\t名前\t確認\t結果\t秒\tできた手順'].concat(dayRecs().map(r=>`${r.d}\t${r.at}\t${r.name}\t${r.via||'名前'}\t${r.ok?'合格':'中止'}\t${r.sec}\t${r.done}/${r.all}`)).join('\n');
+ try{await navigator.clipboard.writeText(t);$('copied').textContent='写しました'}catch(e){$('copied').textContent='写せませんでした'}
+};
+$('whoSave').onclick=()=>{names=$('whoText').value.split('\n').map(s=>s.trim()).filter(Boolean);save('tw_names',names);drawNames();drawFaceList();$('whoMsg').textContent='保存しました'};
+function drawEdit(){
+ $('stepEdit').innerHTML=steps.map((s,i)=>`<div class="edit"><input data-i="${i}" data-k="n" value="${esc(s.n)}" aria-label="手順の名前"><input data-i="${i}" data-k="s" type="number" min="1" max="60" value="${esc(s.s)}" aria-label="秒"><button class="${(s.x||[]).length?'sub':'act'}" data-learn="${i}">${(s.x||[]).length?'覚え直す':'覚えさせる'}</button><button class="sub" data-del="${i}" aria-label="消す">×</button></div>`).join('');
+}
+$('stepEdit').addEventListener('input',e=>{const t=e.target;if(t.dataset.k){steps[+t.dataset.i][t.dataset.k]=t.dataset.k==='s'?Math.max(1,+t.value||1):t.value}});
+$('stepEdit').addEventListener('click',e=>{const l=e.target.closest('[data-learn]');if(l){startLearn(+l.dataset.learn);return}const b=e.target.closest('[data-del]');if(b&&steps.length>1){steps.splice(+b.dataset.del,1);drawEdit()}});
+$('stepAdd').onclick=()=>{steps.push({n:'新しい手順',s:5,tip:'',p:'palm'});drawEdit()};
+$('stepReset').onclick=()=>{steps=BASE.map(s=>({...s}));drawEdit();$('stepMsg').textContent='もどしました（保存を押すと決まります）'};
+$('stepSave').onclick=()=>{save('tw_steps',steps);$('stepMsg').textContent='保存しました'};
+
+// ---- 顔の見分け ----
+const MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model';
+let faceLoad=null,faceTimer=0,faceHit=null,faceStreak=0;
+function loadFace(){
+ if(!faceLoad)faceLoad=(async()=>{const f=window.faceapi;if(!f)throw new Error('no');
+  await f.nets.tinyFaceDetector.loadFromUri(MODEL);await f.nets.faceLandmark68Net.loadFromUri(MODEL);await f.nets.faceRecognitionNet.loadFromUri(MODEL)})();
+ return faceLoad;
+}
+async function faceOf(vd){
+ const f=window.faceapi;
+ const r=await f.detectSingleFace(vd,new f.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5})).withFaceLandmarks().withFaceDescriptor();
+ return r?r.descriptor:null;
+}
+function bestMatch(d){
+ let best=null,dist=9;
+ for(const [n,list] of Object.entries(faces)){if(!names.includes(n))continue;
+  for(const v of list){let s=0;for(let i=0;i<v.length;i++)s+=(v[i]-d[i])**2;s=Math.sqrt(s);if(s<dist){dist=s;best=n}}}
+ return dist<0.5?best:null;
+}
+function faceStop(){clearTimeout(faceTimer);faceTimer=0;faceHit=null;faceStreak=0;$('faceAsk').classList.add('hide');$('faceGo').classList.remove('hide')}
+$('faceGo').onclick=async()=>{
+ if(!Object.keys(faces).length){$('faceMsg').textContent='まだ顔が登録されていません。管理者の画面で登録してください。';return}
+ $('faceGo').classList.add('hide');$('faceMsg').textContent='準備しています…';
+ try{await openCam($('fv'),'face');await loadFace()}catch(e){$('faceMsg').textContent='カメラか顔の見分けが使えません。名前を押してください。';$('faceGo').classList.remove('hide');return}
+ $('faceMsg').textContent='丸の中に顔を入れてください';
+ const t0=Date.now();
+ const step=async()=>{
+  if($('vPick').classList.contains('hide'))return;
+  const d=await faceOf($('fv')).catch(()=>null);
+  if(d){const n=bestMatch(d);
+   if(n&&n===faceHit)faceStreak++;else{faceHit=n;faceStreak=n?1:0}
+   if(faceStreak>=2){$('faceTitle').textContent=`${faceHit}さんですね？`;$('faceMsg').textContent='合っていれば「はい」を押してください。';$('faceAsk').classList.remove('hide');return}
+   if(!n)$('faceMsg').textContent='登録されていない顔です。名前を押してください。';
+  }else $('faceMsg').textContent='顔が見えません。丸の中に入ってください';
+  if(Date.now()-t0>20000){faceStop();$('faceMsg').textContent='分かりませんでした。もう一度押すか、名前を押してください。';return}
+  faceTimer=setTimeout(step,400);
+ };
+ step();
+};
+$('faceYes').onclick=()=>{const n=faceHit;$('faceTitle').textContent='顔で始める';startWash(n,'顔')};
+$('faceNo').onclick=()=>{faceStop();$('faceTitle').textContent='顔で始める';$('faceMsg').textContent='名前を押してください。'};
+
+let regName=null,regCount=0;
+function drawFaceList(){
+ $('faceList').innerHTML=names.map((n,i)=>`<tr><td>${esc(n)}</td><td>${(faces[n]||[]).length?'<span class="tag ok">登録ずみ</span>':'<span class="tag ng">未登録</span>'}</td><td><div class="row" style="margin:0"><button class="act" data-reg="${i}">${(faces[n]||[]).length?'撮り直す':'登録する'}</button>${(faces[n]||[]).length?`<button class="sub" data-unreg="${i}">消す</button>`:''}</div></td></tr>`).join('');
+}
+$('faceList').addEventListener('click',async e=>{
+ const r=e.target.closest('[data-reg]'),u=e.target.closest('[data-unreg]');
+ if(u){delete faces[names[+u.dataset.unreg]];save('tw_faces',faces);drawFaceList();return}
+ if(!r)return;
+ regName=names[+r.dataset.reg];regCount=0;faces[regName]=[];
+ $('regTitle').textContent=`${regName}さんの顔を登録`;$('regMsg').textContent='準備しています…';show('vReg');
+ try{await openCam($('rv'),'face');await loadFace();$('regMsg').textContent='丸の中に顔を入れて「撮る」を押してください（あと3回）'}
+ catch(e){$('regMsg').textContent='カメラか顔の見分けが使えません。'}
+});
+$('regShot').onclick=async()=>{
+ if(!regName)return;$('regMsg').textContent='撮っています…';
+ const d=await faceOf($('rv')).catch(()=>null);
+ if(!d){$('regMsg').textContent='顔が見えませんでした。もう一度押してください。';return}
+ faces[regName].push(Array.from(d));regCount++;save('tw_faces',faces);
+ $('regMsg').textContent=regCount>=3?'登録できました。「終わる」を押してください。':`撮れました。少し向きを変えて、もう一度（あと${3-regCount}回）`;
+};
+$('regEnd').onclick=()=>{if(regName&&!(faces[regName]||[]).length){delete faces[regName];save('tw_faces',faces)}regName=null;stopCam();drawFaceList();show('vAdmin')};
+
+// ---- お手本を覚えさせる（学習） ----
+let learnI=-1,learnOn=false;
+async function startLearn(i){
+ learnI=i;$('learnName').textContent=steps[i].n;$('learnBar').style.width='0%';show('vLearn');
+ $('learnMsg').textContent='準備しています…';
+ try{await openCam($('lv'),'hand');await initModel();$('learnMsg').textContent='両手を映して「覚えさせる」を押してください'}
+ catch(e){$('learnMsg').textContent='カメラか手の見分けが使えません'}
+}
+$('learnGo').onclick=()=>{
+ if(learnOn||!landmarker)return;learnOn=true;
+ const got=[],vd=$('lv'),cv=$('lcv'),cx=cv.getContext('2d'),t0=performance.now();let lastT=0;
+ const tick=()=>{
+  const now=performance.now(),el=(now-t0)/1000;
+  cv.width=vd.videoWidth||640;cv.height=vd.videoHeight||480;cx.clearRect(0,0,cv.width,cv.height);
+  const r=landmarker.detectForVideo(vd,now),hs=r.landmarks||[];
+  cx.fillStyle='#ffd166';hs.flat().forEach(p=>{cx.beginPath();cx.arc(p.x*cv.width,p.y*cv.height,5,0,7);cx.fill()});
+  if(el<2){$('learnMsg').textContent=`始めます…${Math.ceil(2-el)}`}
+  else{
+   $('learnMsg').textContent=hs.length?`覚えています（${got.length}）`:'手が映っていません';
+   if(hs.length&&now-lastT>120){got.push(feat(hs));lastT=now}
+   $('learnBar').style.width=Math.min(100,(el-2)/8*100)+'%';
+  }
+  if(el>=10){
+   learnOn=false;
+   if(got.length<10){$('learnMsg').textContent='うまく覚えられませんでした。もう一度押してください。';return}
+   steps[learnI].x=got;save('tw_steps',steps);
+   $('learnMsg').textContent=`覚えました（${got.length}こま）。「終わる」を押してください。`;return;
+  }
+  requestAnimationFrame(tick);
+ };
+ requestAnimationFrame(tick);
+};
+$('learnEnd').onclick=()=>{learnOn=false;stopCam();drawEdit();show('vAdmin')};
+
+// ---- 記録をスプレッドシートへ送る ----
+let sending=false;
+async function sendQueue(){
+ if(sending||!cfg.url||!queue.length)return;sending=true;
+ try{
+  while(queue.length){
+   await fetch(cfg.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(queue[0])});
+   queue.shift();save('tw_queue',queue);
+  }
+ }catch(e){}
+ sending=false;
+}
+setInterval(sendQueue,60000);sendQueue();
+
+// ---- つなぎ先・カメラ・設定を写す ----
+async function drawSet(){
+ $('sendUrl').value=cfg.url||'';$('placeName').value=cfg.place||'';
+ $('setMsg').textContent=queue.length?`まだ送れていない記録：${queue.length}件`:'';
+ let cams=[];try{cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput')}catch(e){}
+ const opt=sel=>`<option value="">いつものカメラ</option>`+cams.map((c,i)=>`<option value="${esc(c.deviceId)}" ${c.deviceId===sel?'selected':''}>${esc(c.label||('カメラ'+(i+1)))}</option>`).join('');
+ $('camHand').innerHTML=opt(cfg.camHand);$('camFace').innerHTML=opt(cfg.camFace);
+}
+$('camFind').onclick=async()=>{try{const st=await navigator.mediaDevices.getUserMedia({video:true});st.getTracks().forEach(t=>t.stop())}catch(e){}drawSet()};
+$('camHand').onchange=e=>{cfg.camHand=e.target.value;save('tw_cfg',cfg)};
+$('camFace').onchange=e=>{cfg.camFace=e.target.value;save('tw_cfg',cfg)};
+$('setSave').onclick=()=>{cfg.url=$('sendUrl').value.trim();cfg.place=$('placeName').value.trim();save('tw_cfg',cfg);$('setMsg').textContent='保存しました';sendQueue()};
+$('resend').onclick=async()=>{await sendQueue();$('setMsg').textContent=queue.length?`送れませんでした（${queue.length}件）`:'送りました'};
+$('cfgCopy').onclick=async()=>{
+ const t=JSON.stringify({names,faces,steps,url:cfg.url});
+ try{await navigator.clipboard.writeText(t);$('cfgMsg').textContent='写しました'}catch(e){$('cfgMsg').textContent='写せませんでした'}
+};
+$('cfgPasteBtn').onclick=()=>{
+ const ta=$('cfgText');
+ if(ta.classList.contains('hide')){ta.classList.remove('hide');ta.focus();return}
+ try{const o=JSON.parse(ta.value);if(o.names)names=o.names;if(o.faces)faces=o.faces;if(o.steps)steps=o.steps;if(o.url)cfg.url=o.url;
+  save('tw_names',names);save('tw_faces',faces);save('tw_steps',steps);save('tw_cfg',cfg);ta.value='';ta.classList.add('hide');$('cfgMsg').textContent='入れました';drawSet();drawNames()}
+ catch(e){$('cfgMsg').textContent='形がちがいます。写した文をそのまま貼ってください'}
+};
+
+drawNames();
+}
+</script>
+</body>
+</html>
