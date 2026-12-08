@@ -271,6 +271,8 @@ const pic=p=>`<svg viewBox="0 0 300 220"><circle cx="150" cy="115" r="100" fill=
 const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn','vGate'];
 let cfg=Object.assign({url:'',place:'',camHand:'',camFace:'',role:'wash',win:15},load('tw_cfg',{}));
 let queue=load('tw_queue',[]);
+// 設定用のリンク（#u=受け口の番号）で開いたら、受け口を自動で入れる
+{const m=location.hash.match(/^#u=([A-Za-z0-9_-]{20,})(?:&p=([^&]*))?/);if(m){cfg.url='https://script.google.com/macros/s/'+m[1]+'/exec';if(m[2])cfg.place=decodeURIComponent(m[2]);save('tw_cfg',cfg);history.replaceState(null,'',location.pathname)}}
 const show=v=>views.forEach(x=>$(x).classList.toggle('hide',x!==v));
 
 function drawNames(){$('names').innerHTML=names.map((n,i)=>`<button data-i="${i}">${esc(n)}</button>`).join('')}
