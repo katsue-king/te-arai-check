@@ -36,6 +36,7 @@ button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
  .model h2{font-size:24px!important}
  .model .step{font-size:14px!important}
  .vid{aspect-ratio:auto!important;height:calc(100vh - 250px);min-height:110px}
+ #lvidBox{height:calc(100vh - 290px)!important}
  .model svg{max-height:calc(100vh - 250px)!important}
  .src{display:none!important}
  .bar{height:16px!important}
@@ -97,6 +98,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
  <div class="model">
   <div class="step">お手本を覚えさせる</div>
   <h2 id="learnName"></h2>
+  <div class="vid" id="lvidBox"><iframe id="lvid" allow="autoplay; encrypted-media" title="お手本の動画"></iframe><i class="cover"></i></div>
   <p class="note" style="margin:0">本番と同じ立ち位置・同じカメラの向きで、正しいやり方でこの手順を続けてください。8秒間、この角度での手の形を覚えます。左右がある手順は、途中で左右を入れかえてください。</p>
   <div class="bar"><i id="learnBar"></i></div>
   <div class="row"><button class="yes" id="learnGo">覚えさせる</button><button class="no" id="learnEnd">終わる</button></div>
@@ -776,7 +778,19 @@ $('regEnd').onclick=()=>{regRun++;if(regName&&!(faces[regName]||[]).length){dele
 // ---- お手本を覚えさせる（学習） ----
 let learnI=-1,learnOn=false,learnAll=false;
 $('learnAll').onclick=()=>{learnAll=true;startLearn(0).then(()=>{if(landmarker)setTimeout(()=>$('learnGo').click(),1500)})};
+// 覚えさせるときも、その手順のお手本動画を横に流す（国の動画の、その手順の場面だけをくり返す）
+let lvidTimer=0;
+function learnVid(s){
+ clearInterval(lvidTimer);
+ const v=s.v||(BASE.find(b=>b.n===s.n)||{}).v;
+ if(!v){$('lvidBox').classList.add('hide');$('lvid').src='about:blank';return}
+ $('lvidBox').classList.remove('hide');
+ const src=`https://www.youtube.com/embed/${VID}?start=${v[0]}&end=${v[1]}&autoplay=1&mute=1&controls=0&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3&disablekb=1&fs=0`;
+ $('lvid').src=src;
+ lvidTimer=setInterval(()=>{$('lvid').src=src+'&r='+Date.now()},(v[1]-v[0]+1)*1000);
+}
 async function startLearn(i){
+ learnVid(steps[i]);
  learnI=i;$('learnName').textContent=learnAll?`${i+1}/${steps.length} ${steps[i].n}`:steps[i].n;$('learnBar').style.width='0%';show('vLearn');
  $('learnMsg').textContent='準備しています…';
  try{await openCam($('lv'),'hand');await initModel();$('learnMsg').textContent='両手を映して「覚えさせる」を押してください'}
@@ -803,7 +817,7 @@ $('learnGo').onclick=()=>{
    if(got.length<10){$('learnMsg').textContent='うまく覚えられませんでした。もう一度押してください。';return}
    steps[learnI].x=got;steps[learnI].x2=got2;save('tw_steps',steps);
    if(learnAll&&learnI<steps.length-1){
-    learnI++;$('learnName').textContent=`${learnI+1}/${steps.length} ${steps[learnI].n}`;$('learnBar').style.width='0%';
+    learnI++;learnVid(steps[learnI]);$('learnName').textContent=`${learnI+1}/${steps.length} ${steps[learnI].n}`;$('learnBar').style.width='0%';
     $('learnMsg').textContent=`覚えました。次は「${steps[learnI].n}」です`;
     setTimeout(()=>$('learnGo').click(),2500);return;
    }
@@ -814,7 +828,7 @@ $('learnGo').onclick=()=>{
  };
  requestAnimationFrame(tick);
 };
-$('learnEnd').onclick=()=>{learnOn=false;learnAll=false;stopCam();drawEdit();show('vAdmin')};
+$('learnEnd').onclick=()=>{clearInterval(lvidTimer);$('lvid').src='about:blank';learnOn=false;learnAll=false;stopCam();drawEdit();show('vAdmin')};
 
 // ---- 記録をスプレッドシートへ送る ----
 let sending=false;
