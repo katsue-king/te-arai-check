@@ -86,6 +86,22 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 </div>
 </section>
 
+<!-- 入口の見張り -->
+<section id="vGate" class="hide">
+<style>
+.gate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;align-items:stretch}
+@media(max-width:760px){.gate{grid-template-columns:minmax(0,1fr)}}
+.gsign{border-radius:24px;padding:28px;display:flex;flex-direction:column;justify-content:center;background:var(--card);min-height:300px;transition:background .3s}
+.gsign h2{margin:0 0 10px;font-size:clamp(34px,5vw,60px);line-height:1.1}
+.gsign p{margin:0;font-size:22px}
+.gsign.ok{background:#1aa260;color:#fff}.gsign.ng{background:#e2502f;color:#fff}
+</style>
+<div class="gate">
+ <div class="fcam"><video id="gv" playsinline muted></video><div class="ring"></div></div>
+ <div class="gsign" id="gSign"><h2 id="gTitle">準備しています…</h2><p id="gSub"></p></div>
+</div>
+</section>
+
 <!-- 手洗い中 -->
 <section id="vWash" class="hide">
 <style>
@@ -196,6 +212,10 @@ textarea{width:100%;min-height:200px}
  <p class="note">グーグルのスプレッドシートの受け口のアドレスです。入れると、手洗いの記録がすぐに送られ、パソコンの管理画面で見られます。送れなかった記録はこの端末にためておき、あとで送り直します。</p>
  <div class="row"><input id="sendUrl" style="flex:1 1 320px" placeholder="受け口のアドレス"><input id="placeName" style="flex:0 1 200px" placeholder="手洗い場の名前（例：製造部入口）"></div>
  <div class="row"><button class="act" id="setSave">保存する</button><button class="sub" id="resend">ためた記録を送り直す</button><span id="setMsg" class="note" style="margin:0"></span></div>
+ <h3 style="margin:22px 0 8px">この端末の役目</h3>
+ <p class="note">「入口の見張り」にすると、作業場の入口やトイレの出口で顔を見分け、決めた分数のあいだに手洗いの合格がない人には、赤い画面と音で「手を洗ってから入って」と知らせ、記録に残します。</p>
+ <div class="row"><label>役目 <select id="role"><option value="wash">手洗い場（手洗いをチェック）</option><option value="gate">入口の見張り（作業場の入口・トイレの出口）</option></select></label>
+ <label>何分以内の手洗いを有効にするか <input id="win" type="number" min="1" max="120" style="width:100px"> 分</label></div>
  <h3 style="margin:22px 0 8px">カメラ</h3>
  <p class="note">手を映すカメラ（手洗い場の上に付けるカメラ）と、顔を映すカメラを選びます。同じでもかまいません。</p>
  <div class="row"><label>手のカメラ <select id="camHand"></select></label><label>顔のカメラ <select id="camFace"></select></label><button class="sub" id="camFind">カメラを探す</button></div>
@@ -248,8 +268,8 @@ const PIC={
 };
 const pic=p=>`<svg viewBox="0 0 300 220"><circle cx="150" cy="115" r="100" fill="#d4ecf7"/>${[[70,60],[240,70],[230,170],[80,175]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="9" fill="#fff" stroke="#bfe0ef"/>`).join('')}${PIC[p]||PIC.palm}</svg>`;
 
-const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn'];
-let cfg=load('tw_cfg',{url:'',place:'',camHand:'',camFace:''});
+const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn','vGate'];
+let cfg=Object.assign({url:'',place:'',camHand:'',camFace:'',role:'wash',win:15},load('tw_cfg',{}));
 let queue=load('tw_queue',[]);
 const show=v=>views.forEach(x=>$(x).classList.toggle('hide',x!==v));
 
@@ -380,11 +400,11 @@ function finish(fin,why){
  clearTimeout(backTimer);backTimer=setTimeout(()=>{if(!$('vDone').classList.contains('hide'))$('back').click()},ok?6000:12000);
 }
 $('stop').onclick=()=>{if(run)finish(false,'中止')};
-$('back').onclick=()=>{clearTimeout(backTimer);drawNames();show('vPick');autoFace()};
+$('back').onclick=()=>{clearTimeout(backTimer);home()};
 
 // ---- 管理者 ----
-$('toAdmin').onclick=()=>{faceStop();stopCam();document.querySelector('.tabs button[data-t=rec]').click();$('fDate').value=today();drawRec();show('vAdmin')};
-$('adminBack').onclick=()=>{drawNames();show('vPick');autoFace()};
+$('toAdmin').onclick=()=>{faceStop();gateStop();stopCam();document.querySelector('.tabs button[data-t=rec]').click();$('fDate').value=today();drawRec();show('vAdmin')};
+$('adminBack').onclick=()=>{home()};
 document.querySelector('.tabs').addEventListener('click',e=>{
  const b=e.target.closest('button[data-t]');if(!b)return;
  document.querySelectorAll('.tabs button[data-t]').forEach(x=>x.classList.toggle('on',x===b));
@@ -402,7 +422,7 @@ function drawRec(){
  $('sum').innerHTML=`<div>合格<b>${ok.length}回</b></div><div>不足・中止<b>${rs.length-ok.length}回</b></div><div>洗った人<b>${okNames.size}人</b></div><div>平均の時間<b>${avg}秒</b></div>`;
  const not=names.filter(n=>!okNames.has(n));
  $('notYet').textContent=not.length?not.join('、'):'全員洗いました';
- $('recBody').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.via||'名前')}</td><td><span class="tag ${r.ok?'ok':'ng'}">${esc(r.result||(r.ok?'合格':'中止'))}</span>${r.miss?`<div class="note" style="margin:4px 0 0;font-size:14px">足りない：${esc(r.miss)}</div>`:''}</td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.done)} / ${esc(r.all)}</td></tr>`).join(''):`<tr><td colspan="6" class="note">この日の記録はまだありません。</td></tr>`;
+ $('recBody').innerHTML=rs.length?rs.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.name)}</td><td>${esc(r.via||'名前')}</td><td><span class="tag ${r.ok||r.result==='手洗いずみで通過'?'ok':'ng'}">${esc(r.result||(r.ok?'合格':'中止'))}</span>${r.miss?`<div class="note" style="margin:4px 0 0;font-size:14px">足りない：${esc(r.miss)}</div>`:''}</td><td class="num">${esc(r.sec)}秒</td><td class="num">${esc(r.done)} / ${esc(r.all)}</td></tr>`).join(''):`<tr><td colspan="6" class="note">この日の記録はまだありません。</td></tr>`;
 }
 $('copyCsv').onclick=async()=>{
  const t=['日付\t時刻\t名前\t確認\t結果\t秒\tできた手順\t足りない手順'].concat(dayRecs().map(r=>`${r.d}\t${r.at}\t${r.name}\t${r.via||'名前'}\t${r.result||(r.ok?'合格':'中止')}\t${r.sec}\t${r.done}/${r.all}\t${r.miss||''}`)).join('\n');
@@ -533,7 +553,7 @@ setInterval(sendQueue,60000);sendQueue();
 
 // ---- つなぎ先・カメラ・設定を写す ----
 async function drawSet(){
- $('sendUrl').value=cfg.url||'';$('placeName').value=cfg.place||'';
+ $('sendUrl').value=cfg.url||'';$('placeName').value=cfg.place||'';$('role').value=cfg.role||'wash';$('win').value=cfg.win||15;
  $('setMsg').textContent=queue.length?`まだ送れていない記録：${queue.length}件`:'';
  let cams=[];try{cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput')}catch(e){}
  const opt=sel=>`<option value="">いつものカメラ</option>`+cams.map((c,i)=>`<option value="${esc(c.deviceId)}" ${c.deviceId===sel?'selected':''}>${esc(c.label||('カメラ'+(i+1)))}</option>`).join('');
@@ -542,7 +562,7 @@ async function drawSet(){
 $('camFind').onclick=async()=>{try{const st=await navigator.mediaDevices.getUserMedia({video:true});st.getTracks().forEach(t=>t.stop())}catch(e){}drawSet()};
 $('camHand').onchange=e=>{cfg.camHand=e.target.value;save('tw_cfg',cfg)};
 $('camFace').onchange=e=>{cfg.camFace=e.target.value;save('tw_cfg',cfg)};
-$('setSave').onclick=()=>{cfg.url=$('sendUrl').value.trim();cfg.place=$('placeName').value.trim();save('tw_cfg',cfg);$('setMsg').textContent='保存しました';sendQueue()};
+$('setSave').onclick=()=>{cfg.url=$('sendUrl').value.trim();cfg.place=$('placeName').value.trim();cfg.role=$('role').value;cfg.win=Math.max(1,+$('win').value||15);save('tw_cfg',cfg);$('setMsg').textContent='保存しました';sendQueue()};
 $('resend').onclick=async()=>{await sendQueue();$('setMsg').textContent=queue.length?`送れませんでした（${queue.length}件）`:'送りました'};
 $('cfgCopy').onclick=async()=>{
  const t=JSON.stringify({names,faces,steps,url:cfg.url});
@@ -582,8 +602,44 @@ async function showVid(s){
  }catch(e){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide')}
 }
 
-drawNames();
-autoFace();
+// ---- 入口の見張り ----
+function home(){if(cfg.role==='gate'){startGate()}else{drawNames();show('vPick');autoFace()}}
+let gateTimer=0,gateSeen={},gateHit=null,gateStreak=0;
+function gateStop(){clearTimeout(gateTimer);gateTimer=0}
+function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.35,0.7].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.25;o.start(a.currentTime+t);o.stop(a.currentTime+t+.22)})}catch(e){}}
+function sign(kind,title,sub){$('gSign').className='gsign '+(kind||'');$('gTitle').textContent=title;$('gSub').textContent=sub||''}
+async function washedRecently(name){
+ const win=(cfg.win||15)*60000,now=Date.now();
+ const hhmm=(d,at)=>new Date(`${d}T${at}:00`).getTime();
+ let rows=recs.filter(r=>r.name===name&&r.ok&&!r.gate);
+ if(cfg.url){try{const r=await fetch(cfg.url+(cfg.url.includes('?')?'&':'?')+'d='+today());const j=await r.json();rows=rows.concat((j.rows||[]).filter(r=>r.name===name&&r.ok))}catch(e){}}
+ return rows.some(r=>now-hhmm(r.d,r.at)<=win+60000);
+}
+async function startGate(){
+ show('vGate');sign('','準備しています…','');
+ if(!Object.keys(faces).length){sign('','顔がまだ登録されていません','管理者の画面で顔を登録してください。');return}
+ try{await openCam($('gv'),'face');await loadFace()}catch(e){sign('ng','カメラが使えません','端末の設定でカメラを許可してください。');return}
+ sign('','見張っています',`ここを通る人の手洗いを確かめます（${cfg.win||15}分以内の合格）`);
+ const step=async()=>{
+  if($('vGate').classList.contains('hide'))return;
+  const d=await faceOf($('gv')).catch(()=>null);
+  const n=d?bestMatch(d):null;
+  if(n&&n===gateHit)gateStreak++;else{gateHit=n;gateStreak=n?1:0}
+  if(gateStreak>=2&&(!gateSeen[n]||Date.now()-gateSeen[n]>90000)){
+   gateSeen[n]=Date.now();gateStreak=0;
+   const ok=await washedRecently(n);
+   const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:n,via:'顔',ok:false,gate:true,result:ok?'手洗いずみで通過':'手洗いなしで来た',place:cfg.place||'入口'};
+   recs.push(rec);save('tw_recs',recs);queue.push(rec);save('tw_queue',queue);sendQueue();
+   if(ok)sign('ok',`${n}さん、どうぞ`,'手洗いを確かめました。');
+   else{sign('ng',`${n}さん、手を洗ってから入ってください`,'手洗いの合格が見つかりません。手洗い場で洗ってください。');beep()}
+   gateTimer=setTimeout(()=>{sign('','見張っています',`ここを通る人の手洗いを確かめます（${cfg.win||15}分以内の合格）`);step()},ok?3000:6000);return;
+  }
+  gateTimer=setTimeout(step,500);
+ };
+ step();
+}
+
+if(cfg.role==='gate'){startGate()}else{drawNames();autoFace()}
 }
 </script>
 </body>
