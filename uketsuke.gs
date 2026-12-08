@@ -24,7 +24,7 @@ function doPost(e) {
   try {
     sheet_().appendRow([
       new Date(), "'" + r.d, "'" + r.at, r.place || '', r.name, r.via || '名前',
-      r.ok ? '合格' : '中止', r.sec, r.done + '/' + r.all
+      r.ok ? '合格' : '中止', r.sec, "'" + r.done + '/' + r.all
     ]);
   } finally {
     lock.releaseLock();
