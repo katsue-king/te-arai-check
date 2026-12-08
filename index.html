@@ -36,7 +36,7 @@ button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
  .src{display:none!important}
  .bar{height:16px!important}
  #vPick .fcam{height:calc(100vh - 175px)!important}
- .stop{position:fixed;right:12px;top:50px;margin:0!important;min-height:40px!important;padding:4px 14px!important;font-size:15px;z-index:5}
+ .stop{position:fixed;right:120px;top:4px;margin:0!important;min-height:40px!important;padding:4px 14px!important;font-size:15px;z-index:5}
  .cam .msg{font-size:16px!important;padding:5px 10px!important;bottom:8px!important}
  .gsign{min-height:0!important;padding:16px!important}.gsign h2{font-size:30px!important}.gsign p{font-size:16px!important}
  .names{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))!important;gap:8px!important}
@@ -356,11 +356,14 @@ function handInfo(lm,wl,label){
 const near=(pts,p)=>pts.reduce((a,t)=>a+P2(t,p),0)/pts.length;
 const minTo=(pts,qs)=>pts.reduce((a,t)=>a+Math.min(...qs.map(q=>P2(t,q))),0)/pts.length;
 // 手順ごとの判定。返すのは {ok, side, why}
+let lastTwo=0;
 function ruleCheck(kind,H){
  if(!H.length)return {ok:false,why:'手が映っていません'};
+ if(H.length===2&&P2(H[0].pc,H[1].pc)/((H[0].sc+H[1].sc)/2)<1.6)lastTwo=performance.now();
  if(H.length<2){
-  // 重なって片手しか見えないときは、手順によっては片手の形だけで見る
-  const A=H[0];
+  // 手を重ねると下の手がかくれて片手しか見えなくなる。直前まで両手が近くにあったなら「重ねている」とみなす
+  const A=H[0],overlap=performance.now()-lastTwo<2500;
+  if(overlap&&(kind==='back'||kind==='between'||kind==='nail'))return {ok:true,side:A.label,why:''};
   if(kind==='thumb'&&A.curl<1.45)return {ok:true,side:A.label,why:''};
   if(kind==='wrist'&&A.curl<1.6)return {ok:true,side:A.label,why:''};
   return {ok:false,why:'両手をカメラに映してください'};
