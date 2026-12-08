@@ -240,7 +240,8 @@ textarea{width:100%;min-height:200px}
 .sum div{background:var(--bg);border-radius:14px;padding:12px}
 .sum b{display:block;font-size:34px;line-height:1.1}
 .edit{display:grid;grid-template-columns:minmax(0,2fr) 90px 150px 52px;gap:8px;margin-bottom:8px;align-items:center}
-@media(max-width:600px){.edit{grid-template-columns:minmax(0,1fr) 80px;}}
+@media(max-width:600px){.edit{grid-template-columns:80px minmax(0,1fr) 52px;margin-bottom:14px}.edit input[data-k=n]{grid-column:1/-1}}
+#vAdmin select{max-width:100%}#vAdmin label{max-width:100%}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--sub)}}
 </style>
 <p class="big">管理者の画面</p>
@@ -267,7 +268,7 @@ textarea{width:100%;min-height:200px}
 <div class="panel hide" id="tSet">
  <h3 style="margin:0 0 8px">記録の送り先</h3>
  <p class="note">グーグルのスプレッドシートの受け口のアドレスです。入れると、手洗いの記録がすぐに送られ、パソコンの管理画面で見られます。送れなかった記録はこの端末にためておき、あとで送り直します。</p>
- <div class="row"><input id="sendUrl" style="flex:1 1 320px" placeholder="受け口のアドレス"><input id="placeName" style="flex:0 1 200px" placeholder="手洗い場の名前（例：製造部入口）"></div>
+ <div class="row"><input id="sendUrl" style="flex:1 1 320px" placeholder="受け口のアドレス"><input id="placeName" style="flex:1 1 280px" placeholder="手洗い場の名前（例：製造部入口）"></div>
  <div class="row"><button class="act" id="setSave">保存する</button><button class="sub" id="resend">ためた記録を送り直す</button><span id="setMsg" class="note" style="margin:0"></span></div>
  <h3 style="margin:22px 0 8px">この端末の役目</h3>
  <p class="note">「入口の見張り」にすると、作業場の入口やトイレの出口で顔を見分け、決めた分数のあいだに手洗いの合格がない人には、赤い画面と音で「手を洗ってから入って」と知らせ、記録に残します。</p>
