@@ -146,7 +146,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .model h2{margin:0;font-size:clamp(30px,4vw,42px);line-height:1.1}
 .model svg{width:100%;height:auto;max-height:240px}
 .vid{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#06202d}
-.vid iframe,.vid>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vid iframe,.vid>div{position:absolute;border:0;pointer-events:none;width:150%;height:150%;left:-25%;top:-6%}
 .src{font-size:13px;color:var(--sub);margin:0}
 .bar{height:26px;background:var(--line);border-radius:13px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
@@ -774,10 +774,10 @@ async function showVid(s){
  try{
   await loadYT();
   if(!yt){
-   yt=await new Promise(ok=>{const p=new YT.Player('ytp',{videoId:VID,playerVars:{start:v[0],end:v[1],autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1},
-    events:{onReady:()=>ok(p),onStateChange:e=>{if(e.data===0&&seg)p.loadVideoById({videoId:VID,startSeconds:seg[0],endSeconds:seg[1]})}}})});
+   yt=await new Promise(ok=>{const p=new YT.Player('ytp',{videoId:VID,playerVars:{start:v[0],end:v[1],autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,cc_load_policy:0,iv_load_policy:3,disablekb:1,fs:0},
+    events:{onReady:()=>{try{p.unloadModule('captions')}catch(e){}ok(p)},onStateChange:e=>{if(e.data===0&&seg)p.loadVideoById({videoId:VID,startSeconds:seg[0],endSeconds:seg[1]})}}})});
   }
-  yt.loadVideoById({videoId:VID,startSeconds:v[0],endSeconds:v[1]});yt.mute();
+  yt.loadVideoById({videoId:VID,startSeconds:v[0],endSeconds:v[1]});yt.mute();setTimeout(()=>{try{yt.unloadModule('captions')}catch(e){}},800);
   $('vidBox').classList.remove('hide');$('vidSrc').classList.remove('hide');$('stepPic').classList.add('hide');
  }catch(e){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide')}
 }
