@@ -106,8 +106,13 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
  <div class="fcam"><video id="rv" playsinline muted></video></div>
  <div>
   <p class="big" id="regTitle"></p>
-  <p class="note" id="regMsg">カメラに顔を映して「撮る」を押してください。少しずつ向きを変えて3回撮ります。</p>
-  <div class="row"><button class="yes" id="regShot">撮る</button><button class="no" id="regEnd">終わる</button></div>
+  <p class="regSay" id="regSay">「登録を始める」を押してください</p>
+  <div class="poses" id="poses"></div>
+  <p class="note" id="regMsg">画面の指示どおりに顔の向きを変えると、正面・右・左・上・下の顔を動画のように続けて覚えます。</p>
+  <div class="row"><button class="yes" id="regShot">登録を始める</button><button class="sub" id="regMask">マスク・帽子をつけた顔も足す</button><button class="no" id="regEnd">終わる</button></div>
+  <style>.regSay{font-size:clamp(26px,3.6vw,40px);font-weight:900;margin:6px 0 10px;color:var(--acc);line-height:1.2}
+  .poses{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.poses span{padding:4px 10px;border-radius:10px;background:var(--bg);font-weight:700;font-size:15px}
+  .poses span.d{background:#dff4e8;color:#11733f}.poses span.n{background:var(--acc);color:#fff}</style>
  </div>
 </div>
 </section>
@@ -605,19 +610,68 @@ $('faceList').addEventListener('click',async e=>{
  const r=e.target.closest('[data-reg]'),u=e.target.closest('[data-unreg]');
  if(u){delete faces[names[+u.dataset.unreg]];save('tw_faces',faces);drawFaceList();return}
  if(!r)return;
- regName=names[+r.dataset.reg];regCount=0;faces[regName]=[];
- $('regTitle').textContent=`${regName}さんの顔を登録`;$('regMsg').textContent='準備しています…';show('vReg');
- try{await openCam($('rv'),'face');await loadFace();$('regMsg').textContent='カメラに顔を映して「撮る」を押してください（あと3回）'}
+ regName=names[+r.dataset.reg];regCount=0;
+ $('regTitle').textContent=`${regName}さんの顔を登録`;$('regMsg').textContent='準備しています…';$('regSay').textContent='「登録を始める」を押してください';$('poses').innerHTML='';
+ $('regShot').textContent='登録を始める';$('regShot').classList.remove('hide');$('regMask').classList.toggle('hide',!(faces[regName]||[]).length);show('vReg');
+ try{await openCam($('rv'),'face');await loadFace();$('regMsg').textContent='画面の指示どおりに顔の向きを変えると、正面・右・左・上・下の顔を続けて覚えます。'}
  catch(e){$('regMsg').textContent='カメラか顔の見分けが使えません。'}
 });
-$('regShot').onclick=async()=>{
- if(!regName)return;$('regMsg').textContent='撮っています…';
- const d=await faceOf($('rv')).catch(()=>null);
- if(!d){$('regMsg').textContent='顔が見えませんでした。もう一度押してください。';return}
- faces[regName].push(Array.from(d));regCount++;save('tw_faces',faces);
- $('regMsg').textContent=regCount>=3?'登録できました。「終わる」を押してください。':`撮れました。少し向きを変えて、もう一度（あと${3-regCount}回）`;
-};
-$('regEnd').onclick=()=>{if(regName&&!(faces[regName]||[]).length){delete faces[regName];save('tw_faces',faces)}regName=null;stopCam();drawFaceList();show('vAdmin')};
+// 顔の向きを指示しながら、続けて何枚も覚える（動画のような登録）
+async function faceFull(vd){
+ const f=window.faceapi;
+ return await f.detectSingleFace(vd,new f.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptor();
+}
+function poseOf(r){
+ const p=r.landmarks.positions,eL=p.slice(36,42),eR=p.slice(42,48),avg=a=>({x:a.reduce((s,q)=>s+q.x,0)/a.length,y:a.reduce((s,q)=>s+q.y,0)/a.length});
+ const L=avg(eL),R=avg(eR),mid={x:(L.x+R.x)/2,y:(L.y+R.y)/2},ed=Math.hypot(R.x-L.x,R.y-L.y)||1,n=p[30];
+ return {yaw:(n.x-mid.x)/ed,pitch:(n.y-mid.y)/ed};
+}
+const POSES=[
+ {k:'front',say:'まっすぐカメラを見てください',ok:(d)=>Math.abs(d.yaw)<0.08&&Math.abs(d.pitch)<0.08},
+ {k:'right',say:'顔を少し右に向けてください →',ok:(d)=>d.yaw<-0.12},
+ {k:'left',say:'← 顔を少し左に向けてください',ok:(d)=>d.yaw>0.12},
+ {k:'up',say:'顔を少し上に向けてください ↑',ok:(d)=>d.pitch<-0.08},
+ {k:'down',say:'顔を少し下に向けてください ↓',ok:(d)=>d.pitch>0.08}
+];
+const PN={front:'正面',right:'右',left:'左',up:'上',down:'下'};
+let regRun=0;
+async function guidedReg(keep){
+ if(!regName)return;
+ const my=++regRun;
+ if(!keep)faces[regName]=[];
+ const per=4;let base=null;
+ $('regShot').classList.add('hide');$('regMask').classList.add('hide');
+ for(let i=0;i<POSES.length;i++){
+  const ps=POSES[i];let got=0,t0=Date.now();
+  $('poses').innerHTML=POSES.map((q,j)=>`<span class="${j<i?'d':j===i?'n':''}">${PN[q.k]}</span>`).join('');
+  $('regSay').textContent=ps.say;
+  while(got<per){
+   if(my!==regRun||!regName)return;
+   const r=await faceFull($('rv')).catch(()=>null);
+   if(!r){$('regMsg').textContent='顔が見えません。カメラに顔を映してください。';await new Promise(z=>setTimeout(z,250));continue}
+   const raw=poseOf(r);
+   if(ps.k==='front'&&!base){base=raw}
+   const d=base?{yaw:raw.yaw-base.yaw,pitch:raw.pitch-base.pitch}:raw;
+   if(ps.k==='front'||ps.ok(d)){
+    faces[regName].push(Array.from(r.descriptor));got++;
+    $('regMsg').textContent=`覚えています…（${PN[ps.k]} ${got}/${per}）`;
+    if(ps.k==='front'&&got===1)base=raw;
+    await new Promise(z=>setTimeout(z,350));
+   }else{
+    $('regMsg').textContent=Date.now()-t0>8000?'もう少し大きく向きを変えてください':'その向きのまま止まってください';
+    await new Promise(z=>setTimeout(z,200));
+   }
+  }
+  save('tw_faces',faces);
+ }
+ $('poses').innerHTML=POSES.map(q=>`<span class="d">${PN[q.k]}</span>`).join('');
+ $('regSay').textContent='登録できました';
+ $('regMsg').textContent=`${faces[regName].length}枚の顔を覚えました。作業のときにマスクや帽子をつけるなら「マスク・帽子をつけた顔も足す」も行ってください。`;
+ $('regShot').textContent='最初から撮り直す';$('regShot').classList.remove('hide');$('regMask').classList.remove('hide');
+}
+$('regShot').onclick=()=>guidedReg(false);
+$('regMask').onclick=()=>guidedReg(true);
+$('regEnd').onclick=()=>{regRun++;if(regName&&!(faces[regName]||[]).length){delete faces[regName];save('tw_faces',faces)}regName=null;stopCam();drawFaceList();show('vAdmin')};
 
 // ---- お手本を覚えさせる（学習） ----
 let learnI=-1,learnOn=false;
