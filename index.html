@@ -75,10 +75,10 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .yes{background:var(--ok);color:#fff;font-size:24px}.no{background:var(--bg);color:var(--ink)}
 </style>
 <div class="face">
- <div class="fcam"><video id="fv" playsinline muted></video><div class="ring"></div></div>
+ <div class="fcam"><video id="fv" playsinline muted></video></div>
  <div>
   <p class="big" id="faceTitle">カメラの前に立ってください</p>
-  <p class="note" id="faceMsg">顔が分かると、自動で手洗いが始まります。画面にさわる必要はありません。</p>
+  <p class="note" id="faceMsg">カメラに顔が映れば、どこに映っていても自動で手洗いが始まります。画面にさわる必要はありません。</p>
   <button class="go hide" id="faceGo">カメラを始める</button>
  </div>
 </div>
@@ -103,10 +103,10 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 <!-- 顔の登録 -->
 <section id="vReg" class="hide">
 <div class="face">
- <div class="fcam"><video id="rv" playsinline muted></video><div class="ring"></div></div>
+ <div class="fcam"><video id="rv" playsinline muted></video></div>
  <div>
   <p class="big" id="regTitle"></p>
-  <p class="note" id="regMsg">丸の中に顔を入れて「撮る」を押してください。少しずつ向きを変えて3回撮ります。</p>
+  <p class="note" id="regMsg">カメラに顔を映して「撮る」を押してください。少しずつ向きを変えて3回撮ります。</p>
   <div class="row"><button class="yes" id="regShot">撮る</button><button class="no" id="regEnd">終わる</button></div>
  </div>
 </div>
@@ -123,7 +123,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 .gsign.ok{background:#1aa260;color:#fff}.gsign.ng{background:#e2502f;color:#fff}
 </style>
 <div class="gate">
- <div class="fcam"><video id="gv" playsinline muted></video><div class="ring"></div></div>
+ <div class="fcam"><video id="gv" playsinline muted></video></div>
  <div class="gsign" id="gSign"><h2 id="gTitle">準備しています…</h2><p id="gSub"></p></div>
 </div>
 </section>
@@ -561,7 +561,7 @@ function loadFace(){
 }
 async function faceOf(vd){
  const f=window.faceapi;
- const r=await f.detectSingleFace(vd,new f.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5})).withFaceLandmarks().withFaceDescriptor();
+ const r=await f.detectSingleFace(vd,new f.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptor();
  return r?r.descriptor:null;
 }
 function bestMatch(d){
@@ -579,7 +579,7 @@ async function autoFace(){
  try{await openCam($('fv'),'face');await loadFace()}
  catch(e){$('faceMsg').textContent='カメラが使えません。下の「カメラを始める」を押してください。';$('faceGo').classList.remove('hide');return}
  $('faceGo').classList.add('hide');
- $('faceMsg').textContent='顔が分かると、自動で手洗いが始まります。画面にさわる必要はありません。';
+ $('faceMsg').textContent='カメラに顔が映れば、どこに映っていても自動で手洗いが始まります。画面にさわる必要はありません。';
  const step=async()=>{
   if($('vPick').classList.contains('hide'))return;
   const d=await faceOf($('fv')).catch(()=>null);
@@ -604,7 +604,7 @@ $('faceList').addEventListener('click',async e=>{
  if(!r)return;
  regName=names[+r.dataset.reg];regCount=0;faces[regName]=[];
  $('regTitle').textContent=`${regName}さんの顔を登録`;$('regMsg').textContent='準備しています…';show('vReg');
- try{await openCam($('rv'),'face');await loadFace();$('regMsg').textContent='丸の中に顔を入れて「撮る」を押してください（あと3回）'}
+ try{await openCam($('rv'),'face');await loadFace();$('regMsg').textContent='カメラに顔を映して「撮る」を押してください（あと3回）'}
  catch(e){$('regMsg').textContent='カメラか顔の見分けが使えません。'}
 });
 $('regShot').onclick=async()=>{
