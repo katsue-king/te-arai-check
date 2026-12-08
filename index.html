@@ -312,9 +312,76 @@ function judge(f,i){
  steps.forEach((s,k)=>{(s.x||[]).forEach(v=>{const d=dist(f,v);if(d<bd){bd=d;best=k}})});
  return learned.length&&best===i;
 }
+
+// ---- 手の形で手順を見分ける決まり（お手本を覚えさせなくても動く） ----
+const P2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function handInfo(lm,wl,label){
+ const pc={x:(lm[0].x+lm[5].x+lm[9].x+lm[13].x+lm[17].x)/5,y:(lm[0].y+lm[5].y+lm[9].y+lm[13].y+lm[17].y)/5};
+ const sc=P2(lm[0],lm[9])||0.05;
+ const tips=[8,12,16,20].map(i=>lm[i]),mcp=[5,9,13,17].map(i=>lm[i]);
+ const curl=tips.reduce((a,t)=>a+P2(t,lm[0]),0)/4/sc; // 開いた手はおよそ1.9、にぎった手はおよそ1.1
+ const dir={x:lm[9].x-lm[0].x,y:lm[9].y-lm[0].y};const dl=Math.hypot(dir.x,dir.y)||1;dir.x/=dl;dir.y/=dl;
+ let nz=null;
+ if(wl){const a=[wl[5].x-wl[0].x,wl[5].y-wl[0].y,wl[5].z-wl[0].z],b=[wl[17].x-wl[0].x,wl[17].y-wl[0].y,wl[17].z-wl[0].z];
+  const c=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];const cl=Math.hypot(...c)||1;nz=c.map(v=>v/cl);
+  if(label==='Left')nz=nz.map(v=>-v);}
+ return {lm,pc,sc,tips,mcp,curl,dir,n:nz,label};
+}
+const near=(pts,p)=>pts.reduce((a,t)=>a+P2(t,p),0)/pts.length;
+const minTo=(pts,qs)=>pts.reduce((a,t)=>a+Math.min(...qs.map(q=>P2(t,q))),0)/pts.length;
+// 手順ごとの判定。返すのは {ok, side, why}
+function ruleCheck(kind,H){
+ if(!H.length)return {ok:false,why:'手が映っていません'};
+ if(H.length<2){
+  // 重なって片手しか見えないときは、手順によっては片手の形だけで見る
+  const A=H[0];
+  if(kind==='thumb'&&A.curl<1.45)return {ok:true,side:A.label,why:''};
+  if(kind==='wrist'&&A.curl<1.6)return {ok:true,side:A.label,why:''};
+  return {ok:false,why:'両手をカメラに映してください'};
+ }
+ const [A,B]=H,s=(A.sc+B.sc)/2;
+ const pcd=P2(A.pc,B.pc)/s;
+ const same=A.dir.x*B.dir.x+A.dir.y*B.dir.y; // 指の向きがそろっている＝1、反対＝-1
+ const nd=(A.n&&B.n)?A.n[0]*B.n[0]+A.n[1]*B.n[1]+A.n[2]*B.n[2]:null; // 手のひらの向き（向かい合う＝マイナス）
+ const tipTip=minTo(A.tips,B.tips)/s,tipMcpA=minTo(A.tips,B.mcp)/s,tipMcpB=minTo(B.tips,A.mcp)/s;
+ if(kind==='palm'){
+  const ok=pcd<1.3&&same>0.5&&tipTip<0.9&&(nd===null||nd<0.2);
+  return {ok,why:ok?'':pcd>=1.3?'両手の手のひらを合わせてください':'指先をそろえて手のひら同士をこすってください'};
+ }
+ if(kind==='back'){
+  const ok=pcd<1.1&&same>0.3&&(nd===null||nd>-0.2);
+  const top=A.pc.y<B.pc.y?A:B;
+  return {ok,side:top.label,why:ok?'':'片方の手のひらを、もう片方の手の甲に重ねてこすってください'};
+ }
+ if(kind==='nail'){
+  const a=near(A.tips,B.pc)/s,b=near(B.tips,A.pc)/s;
+  const act=a<b?A:B,v=Math.min(a,b);
+  const ok=v<0.9&&act.curl<1.75;
+  return {ok,side:act.label,why:ok?'':'指先を曲げて、反対の手のひらの上でこすってください'};
+ }
+ if(kind==='between'){
+  const ok=pcd<1.2&&tipMcpA<0.75&&tipMcpB<0.75&&tipTip>0.35;
+  return {ok,why:ok?'':'指を組むように重ねて、指の間をこすってください'};
+ }
+ if(kind==='thumb'){
+  const a=P2(A.lm[4],B.pc)/s,b=P2(B.lm[4],A.pc)/s;
+  const held=a<b?A:B,grip=a<b?B:A,v=Math.min(a,b);
+  const ok=v<0.85&&grip.curl<1.6;
+  return {ok,side:held.label,why:ok?'':'親指を反対の手でにぎって、ねじるように洗ってください'};
+ }
+ if(kind==='wrist'){
+  const a=P2(B.pc,A.lm[0])/s,b=P2(A.pc,B.lm[0])/s;
+  const held=a<b?A:B,grip=a<b?B:A,v=Math.min(a,b);
+  const ok=v<0.9&&grip.curl<1.7;
+  return {ok,side:held.label,why:ok?'':'手首を反対の手でにぎって、回すように洗ってください'};
+ }
+ return {ok:true,why:''};
+}
+const TWO_SIDES=['back','nail','thumb','wrist'];
+
 async function startWash(name,via='名前'){
  faceStop();show('vWash');$('who').textContent=`${name}さん`;
- run={name,via,start:Date.now(),i:0,t:0,el:0,gone:0,done:[],res:[],last:performance.now()};
+ run={name,via,start:Date.now(),i:0,t:0,el:0,gone:0,okv:0,side:{},done:[],res:[],last:performance.now()};
  drawStep();
  $('camMsg').textContent='カメラを準備しています…';
  try{
@@ -343,7 +410,7 @@ function loop(){
   const now=performance.now(),dt=(now-run.last)/1000;run.last=now;
   cv.width=vd.videoWidth||640;cv.height=vd.videoHeight||480;
   cx.clearRect(0,0,cv.width,cv.height);
-  let moving=false,count=0,right=true;
+  let moving=false,count=0,right=true,why='',side=null;
   if(vd.readyState>=2){
    const r=landmarker.detectForVideo(vd,now);
    const hs=r.landmarks||[];count=hs.length;
@@ -355,25 +422,43 @@ function loop(){
     moving=m>0.004;
    }
    prev=pts;
-   if(count)right=judge(feat(hs),run.i);
+   if(count){
+    const st=steps[run.i];
+    if(st.x&&st.x.length){right=judge(feat(hs),run.i);why=right?'':'お手本と同じ形で洗ってください'}
+    else if(st.p){
+     const H=hs.slice(0,2).map((lm,k)=>handInfo(lm,(r.worldLandmarks||[])[k],(((r.handednesses||r.handedness||[])[k]||[])[0]||{}).categoryName));
+     const c=ruleCheck(st.p,H);right=c.ok;why=c.why;side=c.side;
+    }
+   }
   }
+  run.okv=run.okv*0.8+(count&&right?0.2:0);
   const msg=$('camMsg');
   run.el+=Math.min(dt,.2);
   run.gone=count?0:run.gone+Math.min(dt,.2);
   if(run.gone>15){finish(false,'途中で離れた');return}
   if(!count){msg.textContent='手が映っていません';}
+  else if(run.okv<=0.5){msg.textContent=why||'お手本と同じ形で洗ってください';}
   else if(!moving){msg.textContent='手を動かしてこすってください';}
-  else if(!right){msg.textContent='お手本と同じ形で洗ってください';}
-  else{msg.textContent='その調子です';run.t+=Math.min(dt,.2);}
+  else{
+   const st=steps[run.i],two=TWO_SIDES.includes(st.p)&&!(st.x&&st.x.length);
+   run.t+=Math.min(dt,.2);
+   if(two&&side){run.side[side]=(run.side[side]||0)+Math.min(dt,.2)}
+   const sv=Object.values(run.side),need0=st.s;
+   if(two&&run.t>=need0*0.5&&(sv.length<2||Math.min(...sv)<need0*0.35))msg.textContent='反対の手も同じように洗ってください';
+   else msg.textContent='その調子です';
+  }
   const need=steps[run.i].s;
   $('bar').style.width=Math.min(100,run.t/need*100)+'%';
   const limit=need+10;
   $('stepNo').textContent=`${run.i+1} / ${steps.length}　のこり ${Math.max(0,Math.ceil(limit-run.el))}秒`;
-  if(run.t>=need||run.el>=limit){
-   const good=run.t>=need;
+  const st2=steps[run.i],two2=TWO_SIDES.includes(st2.p)&&!(st2.x&&st2.x.length);
+  const sv2=Object.values(run.side);
+  const sideOk=!two2||(sv2.length>=2&&Math.min(...sv2)>=need*0.35);
+  if((run.t>=need&&sideOk)||run.el>=limit){
+   const good=run.t>=need&&sideOk;
    run.res.push({n:steps[run.i].n,ok:good,t:Math.round(run.t*10)/10});
    if(good)run.done.push(steps[run.i].n);
-   run.i++;run.t=0;run.el=0;
+   run.i++;run.t=0;run.el=0;run.okv=0;run.side={};
    if(run.i>=steps.length){finish(true);return}
    drawStep();
   }
@@ -436,7 +521,7 @@ function drawEdit(){
 }
 $('stepEdit').addEventListener('input',e=>{const t=e.target;if(t.dataset.k){steps[+t.dataset.i][t.dataset.k]=t.dataset.k==='s'?Math.max(1,+t.value||1):t.value}});
 $('stepEdit').addEventListener('click',e=>{const l=e.target.closest('[data-learn]');if(l){startLearn(+l.dataset.learn);return}const b=e.target.closest('[data-del]');if(b&&steps.length>1){steps.splice(+b.dataset.del,1);drawEdit()}});
-$('stepAdd').onclick=()=>{steps.push({n:'新しい手順',s:5,tip:'',p:'palm'});drawEdit()};
+$('stepAdd').onclick=()=>{steps.push({n:'新しい手順',s:5,tip:'',p:''});drawEdit()};
 $('stepReset').onclick=()=>{steps=BASE.map(s=>({...s}));drawEdit();$('stepMsg').textContent='もどしました（保存を押すと決まります）'};
 $('stepSave').onclick=()=>{save('tw_steps',steps);$('stepMsg').textContent='保存しました'};
 
