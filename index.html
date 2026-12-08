@@ -37,6 +37,7 @@ button:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
  .model .step{font-size:14px!important}
  .vid{aspect-ratio:auto!important;height:calc(100vh - 250px);min-height:110px}
  #lvidBox{height:calc(100vh - 290px)!important}
+ #lvidBox video{transform:none}
  .model svg{max-height:calc(100vh - 250px)!important}
  .src{display:none!important}
  .bar{height:16px!important}
@@ -98,7 +99,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
  <div class="model">
   <div class="step">お手本を覚えさせる</div>
   <h2 id="learnName"></h2>
-  <div class="vid" id="lvidBox"><iframe id="lvid" allow="autoplay; encrypted-media" title="お手本の動画"></iframe><i class="cover"></i></div>
+  <div class="vid" id="lvidBox"><video id="lvid" muted playsinline loop autoplay></video></div>
   <p class="note" style="margin:0">本番と同じ立ち位置・同じカメラの向きで、正しいやり方でこの手順を続けてください。8秒間、この角度での手の形を覚えます。左右がある手順は、途中で左右を入れかえてください。</p>
   <div class="bar"><i id="learnBar"></i></div>
   <div class="row"><button class="yes" id="learnGo">覚えさせる</button><button class="no" id="learnEnd">終わる</button></div>
@@ -193,7 +194,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
   <h2 id="stepName"></h2>
   <div class="vid hide" id="vidBox"><div id="ytp"></div><i class="cover" id="ytCover"></i></div>
   <div class="vid hide" id="ownBox"><video id="ownVid" muted playsinline loop></video></div>
-  <p class="src hide" id="vidSrc">お手本の動画：厚生労働省「ノロウイルス等の食中毒防止のための適切な手洗い」</p>
+  <p class="src hide" id="vidSrc">お手本の動画：厚生労働省「ノロウイルス等の食中毒防止のための適切な手洗い」をもとに作成</p>
   <div id="stepPic"></div>
   <div id="stepTip" class="note" style="margin:0"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -780,14 +781,12 @@ let learnI=-1,learnOn=false,learnAll=false;
 $('learnAll').onclick=()=>{learnAll=true;startLearn(0).then(()=>{if(landmarker)setTimeout(()=>$('learnGo').click(),1500)})};
 // 覚えさせるときも、その手順のお手本動画を横に流す（国の動画の、その手順の場面だけをくり返す）
 let lvidTimer=0;
+const CLIPS=['palm','back','nail','between','thumb','wrist'];
 function learnVid(s){
- clearInterval(lvidTimer);
- const v=s.v||(BASE.find(b=>b.n===s.n)||{}).v;
- if(!v){$('lvidBox').classList.add('hide');$('lvid').src='about:blank';return}
+ const v=$('lvid');
+ if(!CLIPS.includes(s.p)){$('lvidBox').classList.add('hide');v.removeAttribute('src');return}
  $('lvidBox').classList.remove('hide');
- const src=`https://www.youtube.com/embed/${VID}?start=${v[0]}&end=${v[1]}&autoplay=1&mute=1&controls=0&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3&disablekb=1&fs=0`;
- $('lvid').src=src;
- lvidTimer=setInterval(()=>{$('lvid').src=src+'&r='+Date.now()},(v[1]-v[0]+1)*1000);
+ v.style.transform='none';v.src='clips/'+s.p+'.mp4';v.play().catch(()=>{});
 }
 async function startLearn(i){
  learnVid(steps[i]);
@@ -828,7 +827,7 @@ $('learnGo').onclick=()=>{
  };
  requestAnimationFrame(tick);
 };
-$('learnEnd').onclick=()=>{clearInterval(lvidTimer);$('lvid').src='about:blank';learnOn=false;learnAll=false;stopCam();drawEdit();show('vAdmin')};
+$('learnEnd').onclick=()=>{try{$('lvid').pause();$('lvid').removeAttribute('src')}catch(e){};learnOn=false;learnAll=false;stopCam();drawEdit();show('vAdmin')};
 
 // ---- 記録をスプレッドシートへ送る ----
 let sending=false;
@@ -882,6 +881,12 @@ function loadYT(){
 }
 async function showVid(s){
  if(await showOwn(s))return;
+ if(CLIPS.includes(s.p)){
+  const v=$('ownVid');v.style.transform='none';v.src='clips/'+s.p+'.mp4';v.play().catch(()=>{});
+  $('ownBox').classList.remove('hide');$('vidBox').classList.add('hide');$('vidSrc').classList.remove('hide');$('stepPic').classList.add('hide');
+  try{yt&&yt.pauseVideo&&yt.pauseVideo()}catch(e){}
+  return;
+ }
  const v=s.v||(BASE.find(b=>b.n===s.n)||{}).v;
  if(!v){$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.remove('hide');return}
  seg=v;
@@ -910,7 +915,7 @@ async function showOwn(s){
  const b=await clipGet(clipKey(s));
  if(ownUrl){URL.revokeObjectURL(ownUrl);ownUrl=null}
  if(!b){$('ownBox').classList.add('hide');return false}
- ownUrl=URL.createObjectURL(b);const v=$('ownVid');v.src=ownUrl;v.play().catch(()=>{});
+ ownUrl=URL.createObjectURL(b);const v=$('ownVid');v.style.transform='';v.src=ownUrl;v.play().catch(()=>{});
  $('ownBox').classList.remove('hide');$('vidBox').classList.add('hide');$('vidSrc').classList.add('hide');$('stepPic').classList.add('hide');
  try{yt&&yt.pauseVideo&&yt.pauseVideo()}catch(e){}
  return true;
