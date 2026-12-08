@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>手洗いチェック</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b2a3c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
 /* 声：現場で一目で分かる、やさしく大きく
@@ -846,6 +850,7 @@ async function startGate(){
 }
 
 if(cfg.role==='gate'){startGate()}else{drawNames();autoFace()}
+try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
 }
 </script>
 </body>
