@@ -137,6 +137,25 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
 </div>
 </section>
 
+<!-- 洗い不足のやり直し -->
+<section id="vRetry" class="hide">
+<style>
+#vRetry{position:fixed;inset:0;z-index:20;background:#d63a1c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+#vRetry.hide{display:none!important}
+#vRetry h2{font-size:clamp(34px,6vw,64px);margin:0 0 10px;line-height:1.15}
+#vRetry p{font-size:clamp(18px,2.6vw,26px);margin:0 0 12px}
+#vRetry ul{list-style:none;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+#vRetry li{background:#fff;color:#b23515;border-radius:14px;padding:8px 16px;font-weight:900;font-size:clamp(18px,2.6vw,26px)}
+#vRetry .st{background:rgba(0,0,0,.25);border-radius:12px;padding:8px 16px;font-weight:700}
+@keyframes flash{0%,100%{background:#d63a1c}50%{background:#8f1d08}}
+#vRetry.away{animation:flash .8s infinite}
+</style>
+<h2 id="rtTitle">洗い不足です</h2>
+<p id="rtSub">次の手順をやり直してください</p>
+<ul id="rtList"></ul>
+<div class="st" id="rtState">手をカメラに映すと、やり直しが始まります</div>
+</section>
+
 <!-- 手洗い中 -->
 <section id="vWash" class="hide">
 <style>
@@ -306,7 +325,7 @@ const PIC={
 };
 const pic=p=>`<svg viewBox="0 0 300 220"><circle cx="150" cy="115" r="100" fill="#d4ecf7"/>${[[70,60],[240,70],[230,170],[80,175]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="9" fill="#fff" stroke="#bfe0ef"/>`).join('')}${PIC[p]||PIC.palm}</svg>`;
 
-const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn','vGate'];
+const views=['vPick','vWash','vDone','vAdmin','vReg','vLearn','vGate','vRetry'];
 let cfg=Object.assign({url:'',place:'',camHand:'',camFace:'',role:'wash',win:15},load('tw_cfg',{}));
 let queue=load('tw_queue',[]);
 // 設定用のリンク（#u=受け口の番号）で開いたら、受け口を自動で入れる
@@ -342,6 +361,41 @@ function feat(hs){
  return a.concat(b,rel,[sorted[1]?1:0]).map(v=>Math.round(v*1000)/1000);
 }
 const dist=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-b[i])**2;return Math.sqrt(s)};
+
+// ---- カメラの角度に左右されない手の特徴（手首から見た指の形・2つの手の向きの関係） ----
+const v3=(a,b)=>[b.x-a.x,b.y-a.y,b.z-a.z],nrm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)},dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function frameOf(w){const y=nrm(v3(w[0],w[9])),t=nrm(v3(w[17],w[5])),z=nrm(crs(t,y)),x=crs(y,z);return {x,y,z,o:w[0],s:Math.hypot(...v3(w[0],w[9]))||0.05}}
+function localShape(w,f){return [4,8,12,16,20,6,10,14,18].flatMap(i=>{const d=v3(f.o,w[i]);return [dot3(d,f.x)/f.s,dot3(d,f.y)/f.s,dot3(d,f.z)/f.s]})}
+function feat2(hs,wls,hds){
+ // 左右の手をそろえる（見分けた左右の名前で並べる）
+ const idx=hs.slice(0,2).map((_,k)=>k).sort((a,b)=>(hds[a]==='Left'?0:1)-(hds[b]==='Left'?0:1));
+ const H=idx.map(k=>({lm:hs[k],w:wls[k],f:frameOf(wls[k])}));
+ const out=[];
+ for(let j=0;j<2;j++){const h=H[j];out.push(...(h?localShape(h.w,h.f).map(v=>v*0.6):new Array(27).fill(0)))}
+ if(H.length===2){
+  const A=H[0].f,B=H[1].f;
+  [A.x,A.y,A.z].forEach(a=>[B.x,B.y,B.z].forEach(b=>out.push(dot3(a,b)*2)));
+  const a=H[0].lm,b=H[1].lm,sc=Math.hypot(a[9].x-a[0].x,a[9].y-a[0].y)||0.05;
+  const pc=l=>({x:(l[0].x+l[5].x+l[17].x)/3,y:(l[0].y+l[5].y+l[17].y)/3});
+  const pa=pc(a),pb=pc(b);
+  out.push(Math.hypot(pa.x-pb.x,pa.y-pb.y)/sc,
+   Math.min(...[8,12,16,20].map(i=>Math.hypot(a[i].x-pb.x,a[i].y-pb.y)))/sc,
+   Math.min(...[8,12,16,20].map(i=>Math.hypot(b[i].x-pa.x,b[i].y-pa.y)))/sc,
+   Math.hypot(a[4].x-pb.x,a[4].y-pb.y)/sc,Math.hypot(b[4].x-pa.x,b[4].y-pa.y)/sc,
+   Math.hypot(a[0].x-pb.x,a[0].y-pb.y)/sc,Math.hypot(b[0].x-pa.x,b[0].y-pa.y)/sc,2);
+ }else out.push(...new Array(9+7).fill(0),0);
+ return out.map(v=>Math.round(v*1000)/1000);
+}
+// 近いお手本を5つ見て、いまの手順のお手本が多ければ合格
+function judge2(f,i){
+ const all=[];steps.forEach((s,k)=>(s.x2||[]).forEach(v=>{if(v.length===f.length)all.push([dist(f,v),k])}));
+ if(!all.length)return true;
+ all.sort((a,b)=>a[0]-b[0]);
+ const top=all.slice(0,5),mine=top.filter(t=>t[1]===i).length;
+ const bestMine=Math.min(...all.filter(t=>t[1]===i).map(t=>t[0]));
+ return mine>=2||bestMine<=all[0][0]*1.15;
+}
+
 // いまの手の形が、どの手順のお手本に一番近いか
 function judge(f,i){
  const learned=steps.filter(s=>s.x&&s.x.length);
@@ -422,7 +476,7 @@ const TWO_SIDES=['back','nail','thumb','wrist'];
 
 async function startWash(name,via='名前'){
  faceStop();show('vWash');$('who').textContent=`${name}さん`;
- run={name,via,start:Date.now(),i:0,t:0,el:0,gone:0,okv:0,side:{},wc:{},done:[],res:[],last:performance.now()};
+ run={name,via,start:Date.now(),order:steps.map((_,k)=>k),i:0,t:0,el:0,gone:0,okv:0,side:{},wc:{},done:[],res:[],last:performance.now()};
  drawStep();
  $('camMsg').textContent='カメラを準備しています…';
  try{
@@ -435,13 +489,14 @@ async function startWash(name,via='名前'){
   loop();
  }catch(e){$('camMsg').textContent='手の見分けが読み込めません。ネットにつながっているか確かめてください。'}
 }
+const cur=()=>steps[run.order[run.i]];
 function drawStep(){
- const s=steps[run.i];
- $('stepNo').textContent=`${run.i+1} / ${steps.length}`;
+ const s=cur();
+ $('stepNo').textContent=`${run.retried?'やり直し ':''}${run.i+1} / ${run.order.length}`;
  $('stepName').textContent=s.n;$('stepTip').textContent=s.tip||'';
  $('stepPic').innerHTML=pic(s.p);
  showVid(s);
- $('dots').innerHTML=steps.map((_,i)=>`<span class="${i<run.i?'d':i===run.i?'n':''}"></span>`).join('');
+ $('dots').innerHTML=run.order.map((_,i)=>`<span class="${i<run.i?'d':i===run.i?'n':''}"></span>`).join('');
  $('bar').style.width='0%';
 }
 function loop(){
@@ -464,8 +519,10 @@ function loop(){
    }
    prev=pts;
    if(count){
-    const st=steps[run.i];
-    if(st.x&&st.x.length){right=judge(feat(hs),run.i);why=right?'':'お手本と同じ形で洗ってください'}
+    const st=cur(),si=run.order[run.i];
+    const wls=r.worldLandmarks||[],hds=(r.handednesses||r.handedness||[]).map(h=>((h||[])[0]||{}).categoryName);
+    if(st.x2&&st.x2.length&&wls.length){right=judge2(feat2(hs,wls,hds),si);why=right?'':'お手本と同じ手の向き・形で洗ってください'}
+    else if(st.x&&st.x.length){right=judge(feat(hs),si);why=right?'':'お手本と同じ形で洗ってください'}
     else if(st.p){
      const H=hs.slice(0,2).map((lm,k)=>handInfo(lm,(r.worldLandmarks||[])[k],(((r.handednesses||r.handedness||[])[k]||[])[0]||{}).categoryName));
      const c=ruleCheck(st.p,H);right=c.ok;why=c.why;side=c.side;
@@ -481,7 +538,7 @@ function loop(){
   else if(run.okv<=0.5){msg.textContent=why||'お手本と同じ形で洗ってください';}
   else if(!moving){msg.textContent='手を動かしてこすってください';}
   else{
-   const st=steps[run.i],two=TWO_SIDES.includes(st.p)&&!(st.x&&st.x.length);
+   const st=cur(),two=TWO_SIDES.includes(st.p)&&!(st.x&&st.x.length)&&!(st.x2&&st.x2.length);
    run.t+=Math.min(dt,.2);
    if(two&&side){run.side[side]=(run.side[side]||0)+Math.min(dt,.2)}
    const sv=Object.values(run.side),need0=st.s;
@@ -489,20 +546,20 @@ function loop(){
    else msg.textContent='その調子です';
   }
   if(msg.textContent!=='その調子です')run.wc[msg.textContent]=(run.wc[msg.textContent]||0)+Math.min(dt,.2);
-  const need=steps[run.i].s;
+  const need=cur().s;
   $('bar').style.width=Math.min(100,run.t/need*100)+'%';
   const limit=need+10;
-  $('stepNo').textContent=`${run.i+1} / ${steps.length}　のこり ${Math.max(0,Math.ceil(limit-run.el))}秒`;
-  const st2=steps[run.i],two2=TWO_SIDES.includes(st2.p)&&!(st2.x&&st2.x.length);
+  $('stepNo').textContent=`${run.retried?'やり直し ':''}${run.i+1} / ${run.order.length}　のこり ${Math.max(0,Math.ceil(limit-run.el))}秒`;
+  const st2=cur(),two2=TWO_SIDES.includes(st2.p)&&!(st2.x&&st2.x.length)&&!(st2.x2&&st2.x2.length);
   const sv2=Object.values(run.side);
   const sideOk=!two2||(sv2.length>=2&&Math.min(...sv2)>=need*0.35);
   if((run.t>=need&&sideOk)||run.el>=limit){
    const good=run.t>=need&&sideOk;
    const topWhy=(Object.entries(run.wc).sort((a,b)=>b[1]-a[1])[0]||[''])[0];
-   run.res.push({n:steps[run.i].n,ok:good,t:Math.round(run.t*10)/10,why:topWhy});
-   if(good)run.done.push(steps[run.i].n);
+   run.res[run.order[run.i]]={n:cur().n,ok:good,t:Math.round(run.t*10)/10,why:topWhy};
+   if(good&&!run.done.includes(cur().n))run.done.push(cur().n);
    run.i++;run.t=0;run.el=0;run.okv=0;run.side={};run.wc={};
-   if(run.i>=steps.length){finish(true);return}
+   if(run.i>=run.order.length){finish(true);return}
    drawStep();
   }
   raf=requestAnimationFrame(tick);
@@ -513,17 +570,20 @@ function stopCam(){try{yt&&yt.stopVideo&&yt.stopVideo()}catch(e){}
 cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
 let backTimer=0;
 function finish(fin,why){
- stopCam();
+ const missIdx=steps.map((_,k)=>k).filter(k=>!run.res[k]||!run.res[k].ok);
+ // 洗い不足なら、その場で赤い画面と音で知らせ、足りない手順だけやり直してもらう
+ if(fin&&missIdx.length&&!run.retried){startRetry(missIdx);return}
+ stopRetry();stopCam();
  const sec=Math.round((Date.now()-run.start)/1000);
- const miss=steps.filter((s,i)=>!run.res[i]||!run.res[i].ok).map(s=>s.n);
+ const miss=missIdx.map(k=>steps[k].n);
  const ok=fin&&!miss.length;
- const result=ok?'合格':(fin?'洗い不足':(why||'中止'));
- const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:miss.join('／'),place:cfg.place||''};
+ const result=ok?(run.retried?'合格（やり直し）':'合格'):(fin?'洗い不足':(why||'中止'));
+ const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:ok&&run.retried?('やり直し：'+run.firstMiss.join('／')):miss.join('／'),place:cfg.place||''};
  recs.push(rec);save('tw_recs',recs);
  queue.push(rec);save('tw_queue',queue);sendQueue();
  $('doneMsg').textContent=ok?`${run.name}さん、合格です`:result==='洗い不足'?`${run.name}さん、洗い不足があります`:`${run.name}さん、${result}`;
- $('doneSub').textContent=ok?`${sec}秒で${steps.length}つの手順がきちんとできました。`:'';
- const whyOf=n=>(run.res.find(x=>x.n===n)||{}).why||'';
+ $('doneSub').textContent=ok?(run.retried?`やり直した手順もきちんとできました。次からは最初から全部できるようにしましょう。`:`${sec}秒で${steps.length}つの手順がきちんとできました。`):'';
+ const whyOf=n=>(run.res.filter(Boolean).find(x=>x.n===n)||{}).why||'';
  $('doneMiss').innerHTML=ok?'':steps.filter(s=>miss.includes(s.n)).map(s=>`<li><b>${esc(s.n)}</b><span>${esc(s.tip||'')}</span>${whyOf(s.n)?`<span style="color:#b23515">多かった理由：${esc(whyOf(s.n))}</span>`:''}</li>`).join('');
  $('doneMissBox').classList.toggle('hide',ok);
  document.querySelector('.done .mark circle').setAttribute('fill',ok?'#1aa260':'#e2502f');
@@ -532,6 +592,35 @@ function finish(fin,why){
 }
 $('stop').onclick=()=>{if(run)finish(false,'中止')};
 $('back').onclick=()=>{clearTimeout(backTimer);home()};
+
+
+// ---- 洗い不足のやり直し ----
+let rtTimer=0,rtBeep=0,rtSeen=0,rtGoneAt=0,rtStart=0;
+function stopRetry(){clearInterval(rtTimer);clearInterval(rtBeep);rtTimer=0;rtBeep=0;$('vRetry').classList.remove('away')}
+function startRetry(missIdx){
+ run.retryIdx=missIdx;run.firstMiss=missIdx.map(k=>steps[k].n);
+ $('rtTitle').textContent=`${run.name}さん、洗い不足です`;
+ $('rtSub').textContent='次の手順をやり直してください';
+ $('rtList').innerHTML=missIdx.map(k=>`<li>${esc(steps[k].n)}</li>`).join('');
+ $('rtState').textContent='手をカメラに映すと、やり直しが始まります';
+ show('vRetry');beep();rtBeep=setInterval(beep,2500);
+ rtSeen=0;rtGoneAt=0;rtStart=Date.now();
+ const vd=$('video');let lastT=performance.now();
+ rtTimer=setInterval(()=>{
+  if(!run)return stopRetry();
+  const now=performance.now(),dt=(now-lastT)/1000;lastT=now;
+  let n=0;try{n=(landmarker.detectForVideo(vd,now).landmarks||[]).length}catch(e){}
+  if(n){rtSeen+=dt;rtGoneAt=0;$('vRetry').classList.remove('away');$('rtState').textContent=`やり直しを始めます…`}
+  else{rtSeen=0;if(!rtGoneAt)rtGoneAt=Date.now();
+   if(Date.now()-rtGoneAt>2500){$('vRetry').classList.add('away');$('rtSub').textContent='手洗い場にもどって、やり直してください';$('rtState').textContent='このまま作業場に入ると「洗い不足」で記録されます';clearInterval(rtBeep);rtBeep=setInterval(beep,900)}}
+  if(rtSeen>1.2){
+   stopRetry();
+   run.retried=true;run.order=run.retryIdx;run.i=0;run.t=0;run.el=0;run.okv=0;run.side={};run.wc={};run.gone=0;run.last=performance.now();
+   show('vWash');drawStep();loop();return;
+  }
+  if(Date.now()-rtStart>90000){run.retried=true;finish(true);}
+ },200);
+}
 
 // ---- 管理者 ----
 $('toAdmin').onclick=()=>{faceStop();gateStop();stopCam();document.querySelector('.tabs button[data-t=rec]').click();$('fDate').value=today();drawRec();show('vAdmin')};
@@ -694,24 +783,24 @@ async function startLearn(i){
 }
 $('learnGo').onclick=()=>{
  if(learnOn||!landmarker)return;learnOn=true;
- const got=[],vd=$('lv'),cv=$('lcv'),cx=cv.getContext('2d'),t0=performance.now();let lastT=0,recDone=false;
+ const got=[],got2=[],vd=$('lv'),cv=$('lcv'),cx=cv.getContext('2d'),t0=performance.now();let lastT=0,recDone=false;
  const tick=()=>{
   const now=performance.now(),el=(now-t0)/1000;
   cv.width=vd.videoWidth||640;cv.height=vd.videoHeight||480;cx.clearRect(0,0,cv.width,cv.height);
-  const r=landmarker.detectForVideo(vd,now),hs=r.landmarks||[];
+  const r=landmarker.detectForVideo(vd,now),hs=r.landmarks||[],wls=r.worldLandmarks||[],hds=(r.handednesses||r.handedness||[]).map(h=>((h||[])[0]||{}).categoryName);
   cx.fillStyle='#ffd166';hs.flat().forEach(p=>{cx.beginPath();cx.arc(p.x*cv.width,p.y*cv.height,5,0,7);cx.fill()});
   if(el<2){$('learnMsg').textContent=`始めます…${Math.ceil(2-el)}`}
   else{
    if(!rec&&!recDone){recStart();recDone=true}
    $('learnMsg').textContent=hs.length?`覚えています（${got.length}）`:'手が映っていません';
-   if(hs.length&&now-lastT>120){got.push(feat(hs));lastT=now}
+   if(hs.length&&now-lastT>120){got.push(feat(hs));if(wls.length===hs.length)got2.push(feat2(hs,wls,hds));lastT=now}
    $('learnBar').style.width=Math.min(100,(el-2)/8*100)+'%';
   }
   if(el>=10){
    learnOn=false;
    const stepNow=steps[learnI];recStop(clipKey(stepNow));
    if(got.length<10){$('learnMsg').textContent='うまく覚えられませんでした。もう一度押してください。';return}
-   steps[learnI].x=got;save('tw_steps',steps);
+   steps[learnI].x=got;steps[learnI].x2=got2;save('tw_steps',steps);
    if(learnAll&&learnI<steps.length-1){
     learnI++;$('learnName').textContent=`${learnI+1}/${steps.length} ${steps[learnI].n}`;$('learnBar').style.width='0%';
     $('learnMsg').textContent=`覚えました。次は「${steps[learnI].n}」です`;
@@ -850,7 +939,7 @@ async function startGate(){
 }
 
 if(cfg.role==='gate'){startGate()}else{drawNames();autoFace()}
-try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
+try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
 </script>
 </body>
