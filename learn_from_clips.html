@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>お手本動画から手の形を覚える</title>
+<style>body{font:16px sans-serif;padding:16px}video{width:480px}</style></head>
+<body><h1>お手本動画から手の形を覚える（作業用）</h1><p id="st">準備中…</p><video id="v" muted playsinline crossorigin="anonymous"></video><canvas id="c" style="display:none"></canvas>
+<script type="module">
+const v3=(a,b)=>[b.x-a.x,b.y-a.y,b.z-a.z],nrm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)},dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function frameOf(w){const y=nrm(v3(w[0],w[9])),t=nrm(v3(w[17],w[5])),z=nrm(crs(t,y)),x=crs(y,z);return {x,y,z,o:w[0],s:Math.hypot(...v3(w[0],w[9]))||0.05}}
+function localShape(w,f){return [4,8,12,16,20,6,10,14,18].flatMap(i=>{const d=v3(f.o,w[i]);return [dot3(d,f.x)/f.s,dot3(d,f.y)/f.s,dot3(d,f.z)/f.s]})}
+function feat2(hs,wls,hds){
+ // 左右の手をそろえる（見分けた左右の名前で並べる）
+ const idx=hs.slice(0,2).map((_,k)=>k).sort((a,b)=>(hds[a]==='Left'?0:1)-(hds[b]==='Left'?0:1));
+ const H=idx.map(k=>({lm:hs[k],w:wls[k],f:frameOf(wls[k])}));
+ const out=[];
+ for(let j=0;j<2;j++){const h=H[j];out.push(...(h?localShape(h.w,h.f).map(v=>v*0.6):new Array(27).fill(0)))}
+ if(H.length===2){
+  const A=H[0].f,B=H[1].f;
+  [A.x,A.y,A.z].forEach(a=>[B.x,B.y,B.z].forEach(b=>out.push(dot3(a,b)*2)));
+  const a=H[0].lm,b=H[1].lm,sc=Math.hypot(a[9].x-a[0].x,a[9].y-a[0].y)||0.05;
+  const pc=l=>({x:(l[0].x+l[5].x+l[17].x)/3,y:(l[0].y+l[5].y+l[17].y)/3});
+  const pa=pc(a),pb=pc(b);
+  out.push(Math.hypot(pa.x-pb.x,pa.y-pb.y)/sc,
+   Math.min(...[8,12,16,20].map(i=>Math.hypot(a[i].x-pb.x,a[i].y-pb.y)))/sc,
+   Math.min(...[8,12,16,20].map(i=>Math.hypot(b[i].x-pa.x,b[i].y-pa.y)))/sc,
+   Math.hypot(a[4].x-pb.x,a[4].y-pb.y)/sc,Math.hypot(b[4].x-pa.x,b[4].y-pa.y)/sc,
+   Math.hypot(a[0].x-pb.x,a[0].y-pb.y)/sc,Math.hypot(b[0].x-pa.x,b[0].y-pa.y)/sc,2);
+ }else out.push(...new Array(9+7).fill(0),0);
+ return out.map(v=>Math.round(v*1000)/1000);
+}
+
+const STEPS=['palm','back','nail','between','thumb','wrist'];
+const v=document.getElementById('v'),c=document.getElementById('c'),cx=c.getContext('2d'),st=document.getElementById('st');
+const vis=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+const fs=await vis.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+const lmk=await vis.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numHands:2,minHandDetectionConfidence:0.3,minHandPresenceConfidence:0.3});
+const out={},stat={};
+const flipLm=l=>l.map(p=>({x:1-p.x,y:p.y,z:p.z})),flipW=w=>w.map(p=>({x:-p.x,y:p.y,z:p.z})),sw=h=>h==='Left'?'Right':'Left';
+for(const k of STEPS){
+ v.src='clips/'+k+'.mp4';await new Promise(r=>v.onloadeddata=r);
+ c.width=v.videoWidth;c.height=v.videoHeight;
+ const list=[];let n=0,hit=0;
+ for(let t=0.2;t<v.duration-0.2;t+=0.2){
+  v.currentTime=t;await new Promise(r=>v.onseeked=r);
+  cx.drawImage(v,0,0);n++;
+  const r=lmk.detect(c);const hs=r.landmarks||[],wl=r.worldLandmarks||[],hd=(r.handednesses||r.handedness||[]).map(h=>((h||[])[0]||{}).categoryName);
+  if(!hs.length||wl.length!==hs.length)continue;hit++;
+  list.push(feat2(hs,wl,hd));
+  list.push(feat2(hs.map(flipLm),wl.map(flipW),hd.map(sw)));
+  st.textContent=`${k}: ${t.toFixed(1)}秒 / 見つかった ${hit}/${n}`;
+ }
+ out[k]=list;stat[k]={frames:n,hands:hit};
+}
+window.RESULT=out;window.STAT=stat;st.textContent='おわり '+JSON.stringify(stat);
+</script></body></html>
