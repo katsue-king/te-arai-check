@@ -201,7 +201,7 @@ main{padding:20px max(4vw,14px);max-width:1240px;margin:0 auto}
   <div class="dots" id="dots"></div>
  </div>
 </div>
-<button class="stop" id="stop">中止する</button>
+<button class="stop hide" id="stop">中止する</button>
 </section>
 
 <!-- 終わり -->
@@ -541,7 +541,7 @@ function loop(){
   const msg=$('camMsg');
   run.el+=Math.min(dt,.2);
   run.gone=count?0:run.gone+Math.min(dt,.2);
-  if(run.gone>15){finish(false,'途中で離れた');return}
+  if(run.gone>5){walkAway();return}
   if(!count){msg.textContent='手が映っていません';}
   else if(run.okv<=0.35){msg.textContent=why||'お手本と同じ形で洗ってください';}
   else if(!moving){msg.textContent='手を動かしてこすってください';}
@@ -581,7 +581,7 @@ function finish(fin,why){
  {const k=run.order&&run.order[run.i];if(k!=null&&!run.res[k]){const tw=(Object.entries(run.wc||{}).sort((a,b)=>b[1]-a[1])[0]||[''])[0];run.res[k]={n:steps[k].n,ok:false,t:run.t||0,why:tw}}}
  const missIdx=steps.map((_,k)=>k).filter(k=>!run.res[k]||!run.res[k].ok);
  // 洗い不足なら、その場で赤い画面と音で知らせ、足りない手順だけやり直してもらう
- if(fin&&missIdx.length&&!run.retried){startRetry(missIdx);return}
+ if(fin&&missIdx.length&&(run.rounds||0)<3){startRetry(missIdx);return}
  stopRetry();stopCam();
  const sec=Math.round((Date.now()-run.start)/1000);
  const miss=missIdx.map(k=>steps[k].n);
@@ -597,6 +597,7 @@ function finish(fin,why){
  $('doneMiss').innerHTML=ok?'':steps.filter(s=>miss.includes(s.n)).map(s=>`<li><b>${esc(s.n)}</b><span>${esc(s.tip||'')}</span>${whyOf(s.n)?`<span style="color:#b23515">多かった理由：${esc(whyOf(s.n))}</span>`:''}</li>`).join('');
  $('doneMissBox').classList.toggle('hide',ok);
  document.querySelector('.done .mark circle').setAttribute('fill',ok?'#1aa260':'#e2502f');
+ say(ok?`${run.name}さん、合格です。`:result==='洗い不足'?`${run.name}さん、洗い不足で記録しました。次はきちんと洗ってください。`:`${run.name}さん、${result}で記録しました。`);
  run=null;show('vDone');
  clearTimeout(backTimer);backTimer=setTimeout(()=>{if(!$('vDone').classList.contains('hide'))$('back').click()},ok?6000:12000);
 }
@@ -605,30 +606,55 @@ $('back').onclick=()=>{clearTimeout(backTimer);home()};
 
 
 // ---- 洗い不足のやり直し ----
-let rtTimer=0,rtBeep=0,rtSeen=0,rtGoneAt=0,rtStart=0;
-function stopRetry(){clearInterval(rtTimer);clearInterval(rtBeep);rtTimer=0;rtBeep=0;$('vRetry').classList.remove('away')}
-function startRetry(missIdx){
- run.retryIdx=missIdx;run.firstMiss=missIdx.map(k=>steps[k].n);
+let rtTimer=0,rtBeep=0,rtSay=0,rtSeen=0,rtGoneAt=0,rtStart=0,rtAway=false;
+function stopRetry(){clearInterval(rtTimer);clearInterval(rtBeep);clearInterval(rtSay);rtTimer=0;rtBeep=0;rtSay=0;$('vRetry').classList.remove('away');try{speechSynthesis.cancel()}catch(e){}}
+// 洗っている途中で手が5秒見えなくなった（離れた）とき
+function walkAway(){
+ const k=run.order[run.i];if(k!=null&&!(run.res[k]&&run.res[k].ok)){const tw=(Object.entries(run.wc||{}).sort((a,b)=>b[1]-a[1])[0]||['手が映っていません'])[0];run.res[k]={n:steps[k].n,ok:false,t:run.t||0,why:tw}}
+ cancelAnimationFrame(raf);
+ const missIdx=steps.map((_,k)=>k).filter(k=>!run.res[k]||!run.res[k].ok);
+ if(!missIdx.length){finish(true);return}
+ if((run.rounds||0)<3)startRetry(missIdx,true);else finish(false,'途中で離れた');
+}
+const listWords=idx=>idx.map(k=>steps[k].n).join('、');
+function setAway(on){
+ rtAway=on;$('vRetry').classList.toggle('away',on);
+ clearInterval(rtBeep);clearInterval(rtSay);
+ if(on){
+  $('rtSub').textContent='手洗い場にもどって、やり直してください';
+  $('rtState').textContent='カメラの前に手を出すと、自動でやり直しが始まります';
+  const call=()=>say(`${run.name}さん、待ってください。手洗いが終わっていません。手洗い場にもどってください。`);
+  beep();call();rtBeep=setInterval(beep,900);rtSay=setInterval(call,7000);
+ }else{
+  $('rtSub').textContent='次の手順をやり直してください';
+  $('rtState').textContent='カメラの前に手を出すと、自動でやり直しが始まります';
+  const call=()=>say(`${run.name}さん、手洗いが足りません。${listWords(run.retryIdx)}を、やり直してください。`);
+  beep();call();rtBeep=setInterval(beep,2500);rtSay=setInterval(call,9000);
+ }
+}
+function startRetry(missIdx,away){
+ cancelAnimationFrame(raf);
+ run.rounds=(run.rounds||0)+1;
+ run.retryIdx=missIdx;if(!run.firstMiss)run.firstMiss=missIdx.map(k=>steps[k].n);
  $('rtTitle').textContent=`${run.name}さん、洗い不足です`;
- $('rtSub').textContent='次の手順をやり直してください';
  $('rtList').innerHTML=missIdx.map(k=>`<li>${esc(steps[k].n)}</li>`).join('');
- $('rtState').textContent='手をカメラに映すと、やり直しが始まります';
- show('vRetry');beep();rtBeep=setInterval(beep,2500);
- rtSeen=0;rtGoneAt=0;rtStart=Date.now();
+ show('vRetry');
+ rtSeen=0;rtGoneAt=away?Date.now()-3000:0;rtStart=Date.now();
+ setAway(!!away);
  const vd=$('video');let lastT=performance.now();
  rtTimer=setInterval(()=>{
   if(!run)return stopRetry();
   const now=performance.now(),dt=(now-lastT)/1000;lastT=now;
   let n=0;try{n=(landmarker.detectForVideo(vd,now).landmarks||[]).length}catch(e){}
-  if(n){rtSeen+=dt;rtGoneAt=0;$('vRetry').classList.remove('away');$('rtState').textContent=`やり直しを始めます…`}
+  if(n){rtSeen+=dt;rtGoneAt=0;if(rtAway)setAway(false);$('rtState').textContent='やり直しを始めます…'}
   else{rtSeen=0;if(!rtGoneAt)rtGoneAt=Date.now();
-   if(Date.now()-rtGoneAt>2500){$('vRetry').classList.add('away');$('rtSub').textContent='手洗い場にもどって、やり直してください';$('rtState').textContent='このまま作業場に入ると「洗い不足」で記録されます';clearInterval(rtBeep);rtBeep=setInterval(beep,900)}}
+   if(Date.now()-rtGoneAt>2500&&!rtAway)setAway(true)}
   if(rtSeen>1.2){
-   stopRetry();
+   stopRetry();say('やり直しを始めます。');
    run.retried=true;run.order=run.retryIdx;run.i=0;run.t=0;run.el=0;run.okv=0;run.side={};run.wc={};run.gone=0;run.last=performance.now();
    show('vWash');drawStep();loop();return;
   }
-  if(Date.now()-rtStart>90000){run.retried=true;finish(true);}
+  if(Date.now()-rtStart>90000){const a=rtAway;stopRetry();run.retried=true;run.rounds=9;if(a)finish(false,'途中で離れた');else finish(true);}
  },200);
 }
 
@@ -963,7 +989,13 @@ $('learnClips').onclick=()=>learnFromClips(t=>$('clipMsg').textContent=t);
 function home(){if(cfg.role==='gate'){startGate()}else{drawNames();show('vPick');autoFace()}}
 let gateTimer=0,gateSeen={},gateHit=null,gateStreak=0;
 function gateStop(){clearTimeout(gateTimer);gateTimer=0}
-function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.35,0.7].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.25;o.start(a.currentTime+t);o.stop(a.currentTime+t+.22)})}catch(e){}}
+let AC=null;
+function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();}catch(e){}return AC}
+function beep(){const a=audio();if(!a)return;try{[0,0.35,0.7].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.35;o.start(a.currentTime+t);o.stop(a.currentTime+t+.22)})}catch(e){}}
+// 声で呼びかける（日本語の声）
+function say(t){try{const ss=window.speechSynthesis;if(!ss)return;ss.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';u.rate=1.05;u.volume=1;const v=ss.getVoices().find(v=>/^ja/i.test(v.lang));if(v)u.voice=v;ss.speak(u)}catch(e){}}
+// 最初に一度でも画面にふれたら、音と声を出せるようにしておく
+['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{audio();try{speechSynthesis.getVoices()}catch(e){}},{passive:true}));
 function sign(kind,title,sub){$('gSign').className='gsign '+(kind||'');$('gTitle').textContent=title;$('gSub').textContent=sub||''}
 async function washedRecently(name){
  const win=(cfg.win||15)*60000,now=Date.now();
