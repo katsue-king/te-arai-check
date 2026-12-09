@@ -19,9 +19,54 @@ function sheet_() {
   return sh;
 }
 
+// 要確認の動画（だれか分からない人・洗い不足のままの人）
+const CHECK = '要確認';
+const CHECK_HEAD = ['受けた時刻', '日付', '時刻', '手洗い場', '名前', '理由', '結果', '動画', '顔の写真', '確認した人・メモ', '動画の番号', '写真の番号'];
+const FOLDER = '手洗いチェック_要確認の動画';
+
+function checkSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(CHECK);
+  if (!sh) {
+    sh = ss.insertSheet(CHECK);
+    sh.appendRow(CHECK_HEAD);
+    sh.setFrozenRows(1);
+    sh.setColumnWidths(1, 10, 130);
+    sh.hideColumns(11, 2);
+    sh.setColumnWidth(6, 220);
+  }
+  sh.getRange(1, 1, 1, CHECK_HEAD.length).setFontWeight('bold').setBackground('#fde6df');
+  return sh;
+}
+
+function folder_() {
+  const it = DriveApp.getFoldersByName(FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER);
+}
+
+function saveVideo_(r) {
+  const base = [r.d, String(r.at || '').replace(':', '時') + '分', r.place || '', r.name || ''].join('_');
+  const ext = /mp4/.test(r.mime || '') ? 'mp4' : 'webm';
+  const dir = folder_();
+  const vf = r.data ? dir.createFile(Utilities.newBlob(Utilities.base64Decode(r.data), r.mime || 'video/webm', base + '.' + ext)) : null;
+  const pf = r.photo ? dir.createFile(Utilities.newBlob(Utilities.base64Decode(r.photo), 'image/jpeg', base + '_顔.jpg')) : null;
+  const link = (f, t) => f ? '=HYPERLINK("' + f.getUrl() + '","' + t + '")' : '';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    checkSheet_().appendRow([
+      new Date(), "'" + r.d, "'" + r.at, r.place || '', r.name || '', r.reason || '', r.result || '',
+      link(vf, '動画を見る'), link(pf, '写真を見る'), '', vf ? vf.getId() : '', pf ? pf.getId() : ''
+    ]);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // タブレットから記録を受け取る
 function doPost(e) {
   const r = JSON.parse(e.postData.contents);
+  if (r.kind === 'video') { saveVideo_(r); return ContentService.createTextOutput('ok'); }
   const result = r.result || (r.ok ? '合格' : '中止');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -39,6 +84,21 @@ function doPost(e) {
 // 管理画面に記録を渡す（?d=2026-12-08 でその日、?from=2026-12-01&to=2026-12-08 で期間）
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  // 要確認の一覧（?kind=check&from=&to=）
+  if (p.kind === 'check') {
+    const from = p.from || p.d || '', to = p.to || p.d || '';
+    const v = checkSheet_().getDataRange().getValues().slice(1);
+    const rows = v.map(x => ({ d: String(x[1]), at: String(x[2]), place: x[3], name: x[4], reason: x[5], result: x[6], memo: x[9], id: String(x[10] || ''), pid: String(x[11] || '') }))
+      .filter(r => (!from || r.d >= from) && (!to || r.d <= to));
+    return ContentService.createTextOutput(JSON.stringify({ rows })).setMimeType(ContentService.MimeType.JSON);
+  }
+  // 動画そのもの（?kind=video&id=）。ドライブのファイルは公開せず、ここを通して管理画面で見る
+  if (p.kind === 'video' && p.id) {
+    const f = DriveApp.getFileById(p.id);
+    if (f.getParents().next().getName() !== FOLDER) return ContentService.createTextOutput('{}');
+    const b = f.getBlob();
+    return ContentService.createTextOutput(JSON.stringify({ mime: b.getContentType(), data: Utilities.base64Encode(b.getBytes()) })).setMimeType(ContentService.MimeType.JSON);
+  }
   const from = p.from || p.d || '';
   const to = p.to || p.d || '';
   const v = sheet_().getDataRange().getValues().slice(1);

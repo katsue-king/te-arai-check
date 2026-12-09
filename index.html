@@ -479,13 +479,13 @@ function ruleCheck(kind,H){
 }
 const TWO_SIDES=['back','nail','thumb','wrist'];
 
-async function startWash(name,via='名前'){
- faceStop();show('vWash');$('who').textContent=`${name}さん`;
- run={name,via,start:Date.now(),order:steps.map((_,k)=>k),i:0,t:0,el:0,gone:0,okv:0,side:{},wc:{},done:[],res:[],last:performance.now()};
+async function startWash(name,via='名前',photo=''){
+ faceStop();show('vWash');$('who').textContent=name==='だれか分からない人'?'登録されていない人（動画を残します）':`${name}さん`;
+ run={name,via,photo,unknown:name==='だれか分からない人',start:Date.now(),order:steps.map((_,k)=>k),i:0,t:0,el:0,gone:0,okv:0,side:{},wc:{},done:[],res:[],last:performance.now()};
  drawStep();
  $('camMsg').textContent='カメラを準備しています…';
  try{
-  const vd=$('video');await openCam(vd,'hand');
+  const vd=$('video');await openCam(vd,'hand');evStart();
  }catch(e){$('camMsg').textContent='カメラが使えません。端末の設定でカメラを許可してください。';return}
  try{
   $('camMsg').textContent='手の見分けを準備しています…';
@@ -582,7 +582,7 @@ function finish(fin,why){
  const missIdx=steps.map((_,k)=>k).filter(k=>!run.res[k]||!run.res[k].ok);
  // 洗い不足なら、その場で赤い画面と音で知らせ、足りない手順だけやり直してもらう
  if(fin&&missIdx.length&&(run.rounds||0)<3){startRetry(missIdx);return}
- stopRetry();stopCam();
+ stopRetry();const evP=evStop();stopCam();
  const sec=Math.round((Date.now()-run.start)/1000);
  const miss=missIdx.map(k=>steps[k].n);
  const ok=fin&&!miss.length;
@@ -591,19 +591,50 @@ function finish(fin,why){
  const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:ok&&run.retried?('やり直し：'+run.firstMiss.join('／')):missIdx.map(k=>steps[k].n+why1(k)).join('／'),place:cfg.place||''};
  recs.push(rec);save('tw_recs',recs);
  queue.push(rec);save('tw_queue',queue);sendQueue();
- $('doneMsg').textContent=ok?`${run.name}さん、合格です`:result==='洗い不足'?`${run.name}さん、洗い不足があります`:`${run.name}さん、${result}`;
+ if(!ok||run.unknown)report(evP,rec,run.unknown?(ok?'だれか分からない人（手洗いは合格）':'だれか分からない人・'+result):result,run.photo);
+ $('doneMsg').textContent=run.unknown?(ok?'手洗いは合格です（顔が登録されていません）':(result==='洗い不足'?'洗い不足があります':result)+'（顔が登録されていません）'):ok?`${run.name}さん、合格です`:result==='洗い不足'?`${run.name}さん、洗い不足があります`:`${run.name}さん、${result}`;
  $('doneSub').textContent=ok?(run.retried?`やり直した手順もきちんとできました。次からは最初から全部できるようにしましょう。`:`${sec}秒で${steps.length}つの手順がきちんとできました。`):'';
  const whyOf=n=>(run.res.filter(Boolean).find(x=>x.n===n)||{}).why||'';
  $('doneMiss').innerHTML=ok?'':steps.filter(s=>miss.includes(s.n)).map(s=>`<li><b>${esc(s.n)}</b><span>${esc(s.tip||'')}</span>${whyOf(s.n)?`<span style="color:#b23515">多かった理由：${esc(whyOf(s.n))}</span>`:''}</li>`).join('');
  $('doneMissBox').classList.toggle('hide',ok);
  document.querySelector('.done .mark circle').setAttribute('fill',ok?'#1aa260':'#e2502f');
- say(ok?`${run.name}さん、合格です。`:result==='洗い不足'?`${run.name}さん、洗い不足で記録しました。次はきちんと洗ってください。`:`${run.name}さん、${result}で記録しました。`);
+ say(ok?'合格です。':result==='洗い不足'?'洗い不足で記録しました。次はきちんと洗ってください。':`${result}で記録しました。`);
  run=null;show('vDone');
  clearTimeout(backTimer);backTimer=setTimeout(()=>{if(!$('vDone').classList.contains('hide'))$('back').click()},ok?6000:12000);
 }
 $('stop').onclick=()=>{if(run)finish(false,'中止')};
 $('back').onclick=()=>{clearTimeout(backTimer);home()};
 
+
+// ---- 工場長への報告用の動画（だれか分からない人・洗い不足のままの人） ----
+let ev=null,evChunks=[];
+function evStart(){try{evStop();if(!stream||!window.MediaRecorder)return;evChunks=[];
+ const mt=['video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+ ev=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:300000}:{videoBitsPerSecond:300000});
+ ev.ondataavailable=e=>{if(e.data&&e.data.size)evChunks.push(e.data)};ev.start(1000)}catch(e){ev=null}}
+function evStop(){return new Promise(ok=>{if(!ev)return ok(null);const r=ev;ev=null;r.onstop=()=>ok(evChunks.length?new Blob(evChunks,{type:r.mimeType||'video/webm'}):null);try{r.stop()}catch(e){ok(null)}})}
+const b64=blob=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]||'');f.onerror=()=>ok('');f.readAsDataURL(blob)});
+async function report(evP,r,reason,photo){
+ const blob=await evP;
+ const item={kind:'video',d:r.d,at:r.at,place:r.place,name:r.name,result:r.result,reason,photo:photo||'',mime:blob?blob.type:'',data:blob?await b64(blob):''};
+ await vqPut(item);sendVideos();
+}
+// 送れなかった動画は端末にためて、あとで送り直す
+const vdb=()=>new Promise((ok,ng)=>{try{const r=indexedDB.open('tearai_video',1);r.onupgradeneeded=()=>r.result.createObjectStore('q',{autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)}catch(e){ng(e)}});
+async function vqPut(x){try{const d=await vdb();await new Promise((ok,ng)=>{const t=d.transaction('q','readwrite');t.objectStore('q').add(x);t.oncomplete=ok;t.onerror=ng})}catch(e){}}
+let vSending=false;
+async function sendVideos(){
+ if(vSending||!cfg.url)return;vSending=true;
+ try{const d=await vdb();
+  const all=await new Promise(ok=>{const out=[];const c=d.transaction('q').objectStore('q').openCursor();c.onsuccess=()=>{const k=c.result;if(k){out.push([k.key,k.value]);k.continue()}else ok(out)};c.onerror=()=>ok(out)});
+  for(const [k,v] of all){
+   await fetch(cfg.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(v)});
+   await new Promise(ok=>{const t=d.transaction('q','readwrite');t.objectStore('q').delete(k);t.oncomplete=ok;t.onerror=ok});
+  }
+ }catch(e){}
+ vSending=false;
+}
+setInterval(sendVideos,120000);setTimeout(sendVideos,5000);
 
 // ---- 洗い不足のやり直し ----
 let rtTimer=0,rtBeep=0,rtSay=0,rtSeen=0,rtGoneAt=0,rtStart=0,rtAway=false;
@@ -623,12 +654,12 @@ function setAway(on){
  if(on){
   $('rtSub').textContent='手洗い場にもどって、やり直してください';
   $('rtState').textContent='カメラの前に手を出すと、自動でやり直しが始まります';
-  const call=()=>say(`${run.name}さん、待ってください。手洗いが終わっていません。手洗い場にもどってください。`);
+  const call=()=>say('待ってください。手洗いが終わっていません。手洗い場にもどってください。');
   beep();call();rtBeep=setInterval(beep,900);rtSay=setInterval(call,7000);
  }else{
   $('rtSub').textContent='次の手順をやり直してください';
   $('rtState').textContent='カメラの前に手を出すと、自動でやり直しが始まります';
-  const call=()=>say(`${run.name}さん、手洗いが足りません。${listWords(run.retryIdx)}を、やり直してください。`);
+  const call=()=>say(`手洗いが足りません。${listWords(run.retryIdx)}を、やり直してください。`);
   beep();call();rtBeep=setInterval(beep,2500);rtSay=setInterval(call,9000);
  }
 }
@@ -636,7 +667,7 @@ function startRetry(missIdx,away){
  cancelAnimationFrame(raf);
  run.rounds=(run.rounds||0)+1;
  run.retryIdx=missIdx;if(!run.firstMiss)run.firstMiss=missIdx.map(k=>steps[k].n);
- $('rtTitle').textContent=`${run.name}さん、洗い不足です`;
+ $('rtTitle').textContent=run.unknown?'洗い不足です':`${run.name}さん、洗い不足です`;
  $('rtList').innerHTML=missIdx.map(k=>`<li>${esc(steps[k].n)}</li>`).join('');
  show('vRetry');
  rtSeen=0;rtGoneAt=away?Date.now()-3000:0;rtStart=Date.now();
@@ -713,7 +744,10 @@ function bestMatch(d){
   for(const v of list){let s=0;for(let i=0;i<v.length;i++)s+=(v[i]-d[i])**2;s=Math.sqrt(s);if(s<dist){dist=s;best=n}}}
  return dist<0.5?best:null;
 }
-function faceStop(){clearTimeout(faceTimer);faceTimer=0;faceHit=null;faceStreak=0}
+let faceUnk=0;
+function faceStop(){clearTimeout(faceTimer);faceTimer=0;faceHit=null;faceStreak=0;faceUnk=0}
+// 顔の写真を1枚とる（報告用、小さめ）
+function snap(vd){try{const c=document.createElement('canvas'),w=320,h=Math.round(w*(vd.videoHeight||480)/(vd.videoWidth||640));c.width=w;c.height=h;c.getContext('2d').drawImage(vd,0,0,w,h);return c.toDataURL('image/jpeg',.7).split(',')[1]}catch(e){return ''}}
 // 待ち受け：カメラがずっと顔を見ていて、登録された人が立ったら自動で始める
 async function autoFace(){
  faceStop();
@@ -728,9 +762,10 @@ async function autoFace(){
   const d=await faceOf($('fv')).catch(()=>null);
   if(d){const n=bestMatch(d);
    if(n&&n===faceHit)faceStreak++;else{faceHit=n;faceStreak=n?1:0}
-   if(faceStreak>=2){$('faceTitle').textContent=`${faceHit}さん、始めます`;const who=faceHit;faceStop();setTimeout(()=>startWash(who,'顔'),900);return}
+   if(faceStreak>=2){$('faceTitle').textContent=`${faceHit}さん、始めます`;const who=faceHit,ph=snap($('fv'));faceStop();setTimeout(()=>startWash(who,'顔',ph),900);return}
+   if(!n){faceUnk++;if(faceUnk>=5){const ph=snap($('fv'));$('faceTitle').textContent='登録されていない顔です。このまま手洗いを始めます';faceStop();setTimeout(()=>startWash('だれか分からない人','顔（未登録）',ph),900);return}}else faceUnk=0;
    $('faceTitle').textContent=n?`${n}さん…`:'登録されていない顔です';
-  }else $('faceTitle').textContent='カメラの前に立ってください';
+  }else{faceUnk=0;$('faceTitle').textContent='カメラの前に立ってください'}
   faceTimer=setTimeout(step,500);
  };
  step();

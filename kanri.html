@@ -56,6 +56,22 @@ textarea{width:100%;min-height:110px}
 <style>.alert{background:#e2502f;color:#fff;border-radius:18px;padding:16px 20px;margin-bottom:18px}.alert ul{margin:6px 0 0;padding-left:1.2em}.alert b{font-variant-numeric:tabular-nums}</style>
 <div class="alert hide" id="alert"><p style="margin:0;font-weight:900;font-size:20px">手を洗わずに作業場の入口・トイレの出口を通った人がいます</p><ul id="alertList"></ul></div>
 
+<style>
+.chk{background:#fff;border:3px solid var(--ng);border-radius:18px;padding:16px 18px;margin-bottom:18px}
+.chk h2{margin:0 0 4px;font-size:20px;color:#b23515}
+.clist{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:10px}
+.citem{border:2px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.citem .when{font-weight:900;font-size:18px;font-variant-numeric:tabular-nums}
+.citem .why{color:#b23515;font-weight:700}
+.citem img{width:100%;border-radius:10px;background:#06202d;aspect-ratio:4/3;object-fit:cover}
+.citem video{width:100%;border-radius:10px;background:#06202d;aspect-ratio:4/3}
+</style>
+<div class="chk hide" id="chk">
+ <h2>工場長へ：確かめてほしい人（動画つき）</h2>
+ <p class="note">顔が登録されていない人と、やり直しても洗い不足のままだった人です。日付と時刻で、だれかを特定してください。</p>
+ <div class="clist" id="clist"></div>
+</div>
+
 <div class="top">
  <div class="box">
   <div class="nums" id="nums"></div>
@@ -118,7 +134,19 @@ function draw(){
  $('miss').innerHTML=!came.length?'<p class="note">出勤した人を貼りつけると出ます。</p>':miss.length?miss.map(n=>`<span>${esc(n)}</span>`).join(''):'<span>全員合格しています</span>';
  $('body').innerHTML=all.length?all.slice().reverse().map(r=>`<tr><td class="num">${esc(r.at)}</td><td>${esc(r.place||'―')}</td><td>${esc(r.name)}</td><td>${esc(r.via)}</td><td><span class="tag ${r.ok||r.result==='手洗いずみで通過'?'ok':'ng'}">${esc(r.result||(r.ok?'合格':'中止'))}</span>${r.miss?`<div class="note" style="font-size:14px;margin-top:4px">足りない：${esc(r.miss)}</div>`:''}</td><td class="num">${r.sec===''||r.sec==null?'':esc(r.sec)+'秒'}</td><td class="num">${esc(r.steps)}</td></tr>`).join(''):'<tr><td colspan="7" class="note">この日の記録はまだありません。</td></tr>';
 }
+async function loadCheck(){
+ if(!url)return;
+ let rs=[];try{const r=await fetch(url+(url.includes('?')?'&':'?')+'kind=check&d='+encodeURIComponent($('day').value));rs=(await r.json()).rows||[]}catch(e){}
+ const pl=$('place').value;if(pl)rs=rs.filter(r=>r.place===pl);
+ $('chk').classList.toggle('hide',!rs.length);
+ $('clist').innerHTML=rs.slice().reverse().map(r=>`<div class="citem"><div class="when">${esc(r.d)}　${esc(r.at)}</div><div>${esc(r.place||'')}　${esc(r.name||'')}</div><div class="why">${esc(r.reason||r.result||'')}</div>${r.pid?`<img data-pid="${esc(r.pid)}" alt="顔の写真">`:''}${r.id?`<button class="sub" data-vid="${esc(r.id)}">動画を見る</button>`:''}</div>`).join('');
+ document.querySelectorAll('#clist img[data-pid]').forEach(async im=>{const m=await media(im.dataset.pid);if(m)im.src=m});
+}
+const mcache={};
+async function media(id){if(mcache[id])return mcache[id];try{const r=await fetch(url+(url.includes('?')?'&':'?')+'kind=video&id='+encodeURIComponent(id));const j=await r.json();if(!j.data)return '';const bin=atob(j.data),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return mcache[id]=URL.createObjectURL(new Blob([a],{type:j.mime}))}catch(e){return ''}}
+$('clist').addEventListener('click',async e=>{const b=e.target.closest('[data-vid]');if(!b)return;b.textContent='読み込んでいます…';const m=await media(b.dataset.vid);if(!m){b.textContent='読み込めませんでした';return}const v=document.createElement('video');v.src=m;v.controls=true;v.playsInline=true;b.replaceWith(v);v.play().catch(()=>{})});
 async function reload(){
+ loadCheck();
  if(!url){$('setup').classList.remove('hide');draw();return}
  $('state').textContent='読み込んでいます…';
  try{
@@ -133,7 +161,7 @@ async function reload(){
 $('urlSave').onclick=()=>{url=$('url').value.trim();sv('kanri_url',url);$('setup').classList.add('hide');reload();loadCoach()};
 $('chgUrl').onclick=()=>{$('url').value=url;$('setup').classList.remove('hide')};
 $('reload').onclick=()=>{reload();loadCoach()};$('day').onchange=()=>{$('came').value=ld('kanri_came_'+$('day').value,'');reload()};
-$('place').onchange=()=>{draw();loadCoach()};
+$('place').onchange=()=>{draw();loadCoach();loadCheck()};
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 async function loadCoach(){
  if(!url)return;
