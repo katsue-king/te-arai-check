@@ -19,6 +19,21 @@ function sheet_() {
   return sh;
 }
 
+// 名簿（製造部の「人」の表と同じ並び。人が増えた・辞めたときはここを直す）
+const NAMES = '名前';
+function namesSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(NAMES);
+  if (!sh) {
+    sh = ss.insertSheet(NAMES);
+    sh.appendRow(['名前', '班', '使う言葉', '使う']);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, 4).setFontWeight('bold').setBackground('#e6f4fa');
+    sh.setColumnWidth(1, 160);
+  }
+  return sh;
+}
+
 // 要確認の動画（だれか分からない人・洗い不足のままの人）
 const CHECK = '要確認';
 const CHECK_HEAD = ['受けた時刻', '日付', '時刻', '手洗い場', '名前', '理由', '結果', '動画', '顔の写真', '確認した人・メモ', '動画の番号', '写真の番号'];
@@ -84,6 +99,12 @@ function doPost(e) {
 // 管理画面に記録を渡す（?d=2026-12-08 でその日、?from=2026-12-01&to=2026-12-08 で期間）
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  // 名簿（?kind=names）。「名前」の表の、使うにチェックが入っている人
+  if (p.kind === 'names') {
+    const v = namesSheet_().getDataRange().getValues().slice(1);
+    const names = v.filter(x => String(x[0]).trim() && x[3] !== false).map(x => ({ n: String(x[0]).trim(), g: String(x[1] || ''), lang: String(x[2] || '') }));
+    return ContentService.createTextOutput(JSON.stringify({ names })).setMimeType(ContentService.MimeType.JSON);
+  }
   // 要確認の一覧（?kind=check&from=&to=）
   if (p.kind === 'check') {
     const from = p.from || p.d || '', to = p.to || p.d || '';
