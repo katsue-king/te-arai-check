@@ -107,3 +107,9 @@ function doGet(e) {
     .filter(r => (!from || r.d >= from) && (!to || r.d <= to));
   return ContentService.createTextOutput(JSON.stringify({ rows })).setMimeType(ContentService.MimeType.JSON);
 }
+
+// 最初に一度だけ動かす（ドライブに動画の置き場と「要確認」シートを作る）
+function 準備() {
+  checkSheet_();
+  folder_();
+}
