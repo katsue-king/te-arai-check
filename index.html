@@ -396,9 +396,9 @@ function judge2(f,i){
  const all=[];steps.forEach((s,k)=>((s.x2&&s.x2.length)?s.x2:(s.x2c||[])).forEach(v=>{if(v.length===f.length)all.push([dist(f,v),k])}));
  if(!all.length)return true;
  all.sort((a,b)=>a[0]-b[0]);
- const top=all.slice(0,5),mine=top.filter(t=>t[1]===i).length;
+ const top=all.slice(0,7),mine=top.filter(t=>t[1]===i).length;
  const bestMine=Math.min(...all.filter(t=>t[1]===i).map(t=>t[0]));
- return mine>=2||bestMine<=all[0][0]*1.15;
+ return mine>=1||bestMine<=all[0][0]*1.4;
 }
 
 // いまの手の形が、どの手順のお手本に一番近いか
@@ -526,7 +526,10 @@ function loop(){
    if(count){
     const st=cur(),si=run.order[run.i];
     const wls=r.worldLandmarks||[],hds=(r.handednesses||r.handedness||[]).map(h=>((h||[])[0]||{}).categoryName);
-    if(((st.x2&&st.x2.length)||(st.x2c&&st.x2c.length))&&wls.length){right=judge2(feat2(hs,wls,hds),si);why=right?'':'お手本と同じ手の向き・形で洗ってください'}
+    if(((st.x2&&st.x2.length)||(st.x2c&&st.x2c.length))&&wls.length){
+     right=judge2(feat2(hs,wls,hds),si);why=right?'':'お手本と同じ手の向き・形で洗ってください';
+     if(!right&&st.p){const H=hs.slice(0,2).map((lm,k)=>handInfo(lm,wls[k],hds[k]));const c=ruleCheck(st.p,H);if(c.ok){right=true;why='';side=c.side}}
+    }
     else if(st.x&&st.x.length){right=judge(feat(hs),si);why=right?'':'お手本と同じ形で洗ってください'}
     else if(st.p){
      const H=hs.slice(0,2).map((lm,k)=>handInfo(lm,(r.worldLandmarks||[])[k],(((r.handednesses||r.handedness||[])[k]||[])[0]||{}).categoryName));
@@ -534,13 +537,13 @@ function loop(){
     }
    }
   }
-  run.okv=run.okv*0.8+(count&&right?0.2:0);
+  run.okv=run.okv*0.75+(count&&right?0.25:0);
   const msg=$('camMsg');
   run.el+=Math.min(dt,.2);
   run.gone=count?0:run.gone+Math.min(dt,.2);
   if(run.gone>15){finish(false,'途中で離れた');return}
   if(!count){msg.textContent='手が映っていません';}
-  else if(run.okv<=0.5){msg.textContent=why||'お手本と同じ形で洗ってください';}
+  else if(run.okv<=0.35){msg.textContent=why||'お手本と同じ形で洗ってください';}
   else if(!moving){msg.textContent='手を動かしてこすってください';}
   else{
    const st=cur(),two=TWO_SIDES.includes(st.p)&&!(st.x&&st.x.length)&&!(st.x2&&st.x2.length)&&!(st.x2c&&st.x2c.length);
@@ -575,6 +578,7 @@ function stopCam(){try{yt&&yt.stopVideo&&yt.stopVideo()}catch(e){}
 cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;prev=null}
 let backTimer=0;
 function finish(fin,why){
+ {const k=run.order&&run.order[run.i];if(k!=null&&!run.res[k]){const tw=(Object.entries(run.wc||{}).sort((a,b)=>b[1]-a[1])[0]||[''])[0];run.res[k]={n:steps[k].n,ok:false,t:run.t||0,why:tw}}}
  const missIdx=steps.map((_,k)=>k).filter(k=>!run.res[k]||!run.res[k].ok);
  // 洗い不足なら、その場で赤い画面と音で知らせ、足りない手順だけやり直してもらう
  if(fin&&missIdx.length&&!run.retried){startRetry(missIdx);return}
@@ -583,7 +587,8 @@ function finish(fin,why){
  const miss=missIdx.map(k=>steps[k].n);
  const ok=fin&&!miss.length;
  const result=ok?(run.retried?'合格（やり直し）':'合格'):(fin?'洗い不足':(why||'中止'));
- const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:ok&&run.retried?('やり直し：'+run.firstMiss.join('／')):miss.join('／'),place:cfg.place||''};
+ const why1=k=>(run.res[k]&&run.res[k].why)?`（${run.res[k].why}）`:'';
+ const rec={d:today(),at:new Date().toTimeString().slice(0,5),name:run.name,via:run.via,ok,result,sec,done:run.done.length,all:steps.length,miss:ok&&run.retried?('やり直し：'+run.firstMiss.join('／')):missIdx.map(k=>steps[k].n+why1(k)).join('／'),place:cfg.place||''};
  recs.push(rec);save('tw_recs',recs);
  queue.push(rec);save('tw_queue',queue);sendQueue();
  $('doneMsg').textContent=ok?`${run.name}さん、合格です`:result==='洗い不足'?`${run.name}さん、洗い不足があります`:`${run.name}さん、${result}`;
