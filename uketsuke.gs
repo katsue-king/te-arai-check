@@ -78,10 +78,60 @@ function saveVideo_(r) {
   }
 }
 
+
+// 顔の情報（写真ではなく、顔の特徴を表す数字）。1台で登録すれば全部のタブレットへ配る
+const FACES = '顔';
+function facesSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(FACES);
+  if (!sh) {
+    sh = ss.insertSheet(FACES);
+    sh.appendRow(['名前', '更新（数字）', '顔の数字']);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#e6f4fa');
+    sh.hideColumns(3);
+  }
+  return sh;
+}
+function saveFace_(r) {
+  const name = String(r.name || '').trim();
+  if (!name) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = facesSheet_();
+    const v = sh.getDataRange().getValues();
+    let row = 0;
+    for (let i = 1; i < v.length; i++) if (String(v[i][0]).trim() === name) { row = i + 1; break; }
+    const t = Number(r.t) || Date.now();
+    if (row && Number(v[row - 1][1]) > t) return; // こちらの方が新しい
+    const val = [name, t, JSON.stringify(r.list || [])];
+    if (row) sh.getRange(row, 1, 1, 3).setValues([val]); else sh.appendRow(val);
+  } finally {
+    lock.releaseLock();
+  }
+}
+function getFaces_() {
+  const use = {};
+  namesSheet_().getDataRange().getValues().slice(1).forEach(x => { if (String(x[0]).trim()) use[String(x[0]).trim()] = x[3] !== false; });
+  const out = {};
+  facesSheet_().getDataRange().getValues().slice(1).forEach(x => {
+    const n = String(x[0]).trim();
+    if (!n) return;
+    // 名簿で「使う」を外した人（辞めた人）は配らない
+    if (use[n] === false) { out[n] = { t: Number(x[1]) || 0, list: [] }; return; }
+    let list = [];
+    try { list = JSON.parse(x[2] || '[]'); } catch (e) {}
+    out[n] = { t: Number(x[1]) || 0, list };
+  });
+  return out;
+}
+
 // タブレットから記録を受け取る
 function doPost(e) {
   const r = JSON.parse(e.postData.contents);
   if (r.kind === 'video') { saveVideo_(r); return ContentService.createTextOutput('ok'); }
+  if (r.kind === 'face') { saveFace_(r); return ContentService.createTextOutput('ok'); }
   const result = r.result || (r.ok ? '合格' : '中止');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -104,6 +154,10 @@ function doGet(e) {
     const v = namesSheet_().getDataRange().getValues().slice(1);
     const names = v.filter(x => String(x[0]).trim() && x[3] !== false).map(x => ({ n: String(x[0]).trim(), g: String(x[1] || ''), lang: String(x[2] || '') }));
     return ContentService.createTextOutput(JSON.stringify({ names })).setMimeType(ContentService.MimeType.JSON);
+  }
+  // 顔の情報（?kind=faces）
+  if (p.kind === 'faces') {
+    return ContentService.createTextOutput(JSON.stringify({ faces: getFaces_() })).setMimeType(ContentService.MimeType.JSON);
   }
   // 要確認の一覧（?kind=check&from=&to=）
   if (p.kind === 'check') {
@@ -132,5 +186,6 @@ function doGet(e) {
 // 最初に一度だけ動かす（ドライブに動画の置き場と「要確認」シートを作る）
 function 準備() {
   checkSheet_();
+  facesSheet_();
   folder_();
 }

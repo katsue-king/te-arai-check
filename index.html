@@ -329,6 +329,30 @@ async function syncNames(){
 }
 let recs=load('tw_recs',[]);
 let faces=load('tw_faces',{});
+// 顔の情報を全部のタブレットでそろえる（スプレッドシートの「顔」の表が元）
+let faceT=load('tw_facet',{});
+const r4=l=>l.slice(-40).map(v=>Array.from(v).map(x=>Math.round(x*1e4)/1e4));
+async function pushFace(n){
+ faceT[n]=Date.now();save('tw_facet',faceT);
+ if(!cfg.url)return;
+ try{await fetch(cfg.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({kind:'face',name:n,t:faceT[n],list:r4(faces[n]||[])})})}catch(e){}
+}
+async function pullFaces(){
+ if(!cfg.url)return;
+ try{
+  const j=await fetch(cfg.url+(cfg.url.includes('?')?'&':'?')+'kind=faces').then(r=>r.json());
+  const sv=j.faces||{};let ch=false;
+  for(const [n,o] of Object.entries(sv)){
+   if((faceT[n]||0)>o.t)continue; // この端末の方が新しい（送り直す）
+   if(o.list&&o.list.length){faces[n]=o.list}else{delete faces[n]}
+   faceT[n]=o.t;ch=true;
+  }
+  // この端末にだけある顔・こちらが新しい顔は送る（最初の1回の移しも兼ねる）
+  for(const n of Object.keys(faces)){if(!sv[n]||(faceT[n]||0)>sv[n].t)pushFace(n)}
+  if(ch){save('tw_faces',faces);save('tw_facet',faceT);if(!$('vAdmin').classList.contains('hide'))drawFaceList();if(cfg.role==='gate'&&!gateTimer&&!$('vGate').classList.contains('hide'))startGate()}
+ }catch(e){}
+}
+
 
 // お手本の手の絵（図形で描いた簡単な手）
 const hand=(x,y,r,c)=>`<g transform="translate(${x} ${y}) rotate(${r})"><rect x="-26" y="-30" width="52" height="62" rx="20" fill="${c}"/>${[-18,-6,6,18].map((fx,i)=>`<rect x="${fx-5}" y="${-70+Math.abs(i-1.5)*6}" width="11" height="46" rx="5.5" fill="${c}"/>`).join('')}<rect x="20" y="-16" width="11" height="34" rx="5.5" fill="${c}" transform="rotate(35 25 0)"/></g>`;
@@ -783,7 +807,7 @@ function drawFaceList(){
 }
 $('faceList').addEventListener('click',async e=>{
  const r=e.target.closest('[data-reg]'),u=e.target.closest('[data-unreg]');
- if(u){delete faces[names[+u.dataset.unreg]];save('tw_faces',faces);drawFaceList();return}
+ if(u){const n=names[+u.dataset.unreg];delete faces[n];save('tw_faces',faces);pushFace(n);drawFaceList();return}
  if(!r)return;
  regName=names[+r.dataset.reg];regCount=0;
  $('regTitle').textContent=`${regName}さんの顔を登録`;$('regMsg').textContent='準備しています…';$('regSay').textContent='「登録を始める」を押してください';$('poses').innerHTML='';
@@ -837,7 +861,7 @@ async function guidedReg(keep){
     await new Promise(z=>setTimeout(z,200));
    }
   }
-  save('tw_faces',faces);
+  save('tw_faces',faces);pushFace(regName);
  }
  $('poses').innerHTML=POSES.map(q=>`<span class="d">${PN[q.k]}</span>`).join('');
  $('regSay').textContent='登録できました';
@@ -1099,6 +1123,7 @@ async function startGate(){
 if(cfg.role==='gate'){startGate()}else{drawNames();autoFace()}
 if(!steps.some(x=>x.x3c&&x.x3c.length))setTimeout(()=>learnFromClips(null),4000);
 syncNames();setInterval(syncNames,30*60*1000);
+pullFaces();setInterval(pullFaces,10*60*1000);
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
 </script>
